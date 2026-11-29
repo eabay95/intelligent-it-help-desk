@@ -194,7 +194,12 @@ test("an unsuccessful submission displays the API error and preserves the draft"
 });
 
 test("technician filters tickets and saves status, category, and priority overrides", async () => {
+  useSession(technician);
   let ticket = example;
+  const otherTickets = [
+    { ...example, id: 44, title: "Printer jam", category: "Hardware" },
+    { ...example, id: 43, title: "Office network down", priority: "High" },
+  ];
   globalThis.fetch = async (url, options) => {
     if (options.method === "PATCH") {
       assert.equal(new URL(url).pathname, "/tickets/42");
@@ -207,21 +212,28 @@ test("technician filters tickets and saves status, category, and priority overri
       };
       return response(ticket);
     }
-    return response([ticket]);
+    return response([...otherTickets, ticket]);
   };
   await render(TechnicianDashboard);
-  const [filter] = body.querySelectorAll(".control-row select");
-  await act(() => {
-    filter.value = "Resolved";
+  const [statusFilter, categoryFilter, priorityFilter] = body.querySelectorAll(".ticket-filters select");
+  const filterBy = (filter, value) => act(() => {
+    filter.value = value;
     filter.dispatchEvent(new window.Event("change", { bubbles: true }));
   });
+  await filterBy(categoryFilter, "Network");
+  assert.equal(body.querySelectorAll(".ticket-list li").length, 2);
+  await filterBy(priorityFilter, "Medium");
+  assert.equal(body.querySelectorAll(".ticket-list li").length, 1);
+  assert.match(body.querySelector(".ticket-list").textContent, /VPN keeps dropping/);
+  assert.match(body.textContent, /1 of 3 tickets/);
+  await filterBy(statusFilter, "Resolved");
   assert.match(body.textContent, /No matching tickets/);
-  await act(() => {
-    filter.value = "";
-    filter.dispatchEvent(new window.Event("change", { bubbles: true }));
-  });
-  await click(body.querySelector(".ticket-link"));
-  assert.match(body.querySelectorAll("h2")[1].textContent, /Ticket #42/);
+  await click([...body.querySelectorAll("button")].find((button) => button.textContent.trim() === "Clear filters"));
+  assert.equal(body.querySelectorAll(".ticket-list li").length, 3);
+  const openTicket = [...body.querySelectorAll(".ticket-link")].find((button) => button.textContent.includes("#42"));
+  await click(openTicket);
+  assert.match(document.activeElement.textContent, /Ticket #42/);
+  assert.match(body.querySelector(".ticket-details").textContent, /The VPN disconnects every few minutes/);
   const form = body.querySelector("form");
   form.elements.status.value = "Resolved";
   form.elements.category.value = "Hardware";
@@ -229,6 +241,48 @@ test("technician filters tickets and saves status, category, and priority overri
   await submit(form);
   assert.match(body.querySelector(".ticket-list").textContent, /Resolved.*Hardware.*High.*Hardware Support/);
   assert.match(body.textContent, /Ticket #42 was updated/);
+  await click(body.querySelector(".ticket-details .section-heading button"));
+  assert.equal(document.activeElement, openTicket);
+});
+
+test("quick status updates keep the ticket and routing draft intact on a failed save", async () => {
+  useSession(technician);
+  let ticket = example;
+  let finishUpdate;
+  globalThis.fetch = async (url, options) => {
+    if (options.method !== "PATCH") return response([ticket]);
+    assert.equal(new URL(url).pathname, "/tickets/42");
+    assert.deepEqual(JSON.parse(options.body), { status: "In Progress" });
+    return new Promise((resolve) => { finishUpdate = resolve; });
+  };
+  await render(TechnicianDashboard);
+  const statusFilter = body.querySelector(".ticket-filters select");
+  await act(() => {
+    statusFilter.value = "Open";
+    statusFilter.dispatchEvent(new window.Event("change", { bubbles: true }));
+  });
+  await click(body.querySelector(".ticket-link"));
+  const form = body.querySelector("form");
+  form.elements.category.value = "Hardware";
+  form.elements.priority.value = "High";
+  const [inProgress, resolve] = body.querySelectorAll(".ticket-status-actions button");
+  await click(inProgress);
+  assert.equal(inProgress.disabled, true);
+  assert.equal(resolve.disabled, true);
+  assert.equal(form.elements.category.matches(":disabled"), true);
+  await act(() => finishUpdate(response({ detail: "Ticket storage is unavailable." }, 503)));
+  assert.match(body.querySelector('[role="alert"]').textContent, /Ticket storage is unavailable/);
+  assert.match(body.querySelector(".ticket-list").textContent, /Open/);
+  assert.equal(inProgress.disabled, false);
+  await click(inProgress);
+  ticket = { ...ticket, status: "In Progress", updated_at: "2026-01-01T12:01:00Z" };
+  await act(() => finishUpdate(response(ticket)));
+  assert.equal(body.querySelector('[role="alert"]'), null);
+  assert.match(body.textContent, /No matching tickets/);
+  assert.match(body.querySelector(".ticket-details .ticket-metadata").textContent, /In Progress.*Network.*Medium/);
+  assert.equal(form.elements.status.value, "In Progress");
+  assert.equal(form.elements.category.value, "Hardware");
+  assert.equal(form.elements.priority.value, "High");
 });
 
 test("restores an employee session and denies navigation to the technician route", async () => {
@@ -400,7 +454,9 @@ test("employees and technicians sign in, sign out, and resolve a ticket across s
     }
     if (options.method === "PATCH") {
       assert.equal(actor, technician);
-      ticket = { ...ticket, ...JSON.parse(options.body), updated_at: "2026-01-01T12:01:00Z" };
+      const changes = JSON.parse(options.body);
+      assert.deepEqual(changes, { status: ticket.status === "Open" ? "In Progress" : "Resolved" });
+      ticket = { ...ticket, ...changes, updated_at: new Date().toISOString() };
       return response(ticket);
     }
     return response(ticket ? [ticket] : []);
@@ -424,10 +480,11 @@ test("employees and technicians sign in, sign out, and resolve a ticket across s
   await login("tech@example.test", "Technician Dashboard");
   assert.equal(window.location.pathname, "/technician");
   await click(body.querySelector(".ticket-link"));
-  const updateForm = body.querySelector("form");
-  updateForm.elements.status.value = "Resolved";
-  await submit(updateForm);
-  assert.match(body.textContent, /Ticket #42 was updated/);
+  const [inProgress, resolve] = body.querySelectorAll(".ticket-status-actions button");
+  await click(inProgress);
+  assert.match(body.textContent, /Ticket #42 was updated to In Progress/);
+  await click(resolve);
+  assert.match(body.textContent, /Ticket #42 was updated to Resolved/);
   await click(body.querySelector("nav button"));
   await login("employee@example.test", "Employee Portal");
   assert.match(body.querySelector(".ticket-list").textContent, /Resolved/);

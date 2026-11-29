@@ -161,6 +161,92 @@ button:disabled {
   margin: 4px 0 0;
 }
 
+.technician-workspace {
+  display: grid;
+  gap: 20px;
+  align-items: start;
+}
+
+.technician-workspace > .panel {
+  margin-top: 0;
+  min-width: 0;
+}
+
+.technician-dashboard .secondary-button {
+  background: #fff;
+  border-color: #64748b;
+  color: #1e3a8a;
+}
+
+.ticket-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 136px), 1fr));
+  margin-top: 20px;
+}
+
+.ticket-filters label {
+  margin: 0;
+  min-width: 0;
+  font-size: .875rem;
+}
+
+.ticket-results {
+  margin-top: 16px;
+  color: #475569;
+  font-size: .875rem;
+}
+
+.ticket-results p {
+  margin: 0;
+}
+
+.technician-dashboard .ticket-list li {
+  padding: 16px 12px;
+}
+
+.technician-dashboard .selected-ticket {
+  background: #eff6ff;
+  box-shadow: inset 3px 0 #1e40af;
+}
+
+.technician-dashboard .ticket-link {
+  font-weight: bold;
+  overflow-wrap: anywhere;
+}
+
+.ticket-preview {
+  margin: 6px 0 0;
+  color: #475569;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.technician-dashboard .ticket-list .ticket-metadata {
+  margin-bottom: 0;
+}
+
+.ticket-details {
+  overflow-wrap: anywhere;
+  scroll-margin-top: 16px;
+}
+
+.ticket-save-success {
+  color: #166534;
+}
+
+.ticket-details form {
+  border-top: 1px solid #dbe2ee;
+  margin-top: 20px;
+  padding-top: 16px;
+}
+
+@media (min-width: 900px) {
+  .technician-workspace.has-ticket-details {
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  }
+}
+
 [role="alert"] {
   color: #9f1239;
 }

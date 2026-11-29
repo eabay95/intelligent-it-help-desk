@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import TicketMetadata from "../components/TicketMetadata";
 import { apiRequest } from "../services/api";
 import { CATEGORIES, PRIORITIES, STATUSES, useTickets } from "./useTickets";
@@ -9,30 +9,14 @@ const fields = [
   { key: "priority", label: "Priority", options: PRIORITIES },
 ];
 
-function TicketEditor({ ticket, onSaved }) {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  async function save(event) {
+function TicketEditor({ ticket, saving, onSave }) {
+  function save(event) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const changes = Object.fromEntries(
       fields.map(({ key }) => [key, form.get(key)]).filter(([key, value]) => value !== ticket[key]),
     );
-    setError("");
-    if (Object.keys(changes).length === 0) return;
-    setSaving(true);
-    try {
-      const updated = await apiRequest(`/tickets/${ticket.id}`, {
-        method: "PATCH",
-        body: JSON.stringify(changes),
-      });
-      onSaved(updated);
-    } catch (error) {
-      setError(error.message);
-    } finally {
-      setSaving(false);
-    }
+    if (Object.keys(changes).length > 0) onSave(changes);
   }
 
   return (
@@ -42,15 +26,14 @@ function TicketEditor({ ticket, onSaved }) {
         <div className="control-row">
           {fields.map(({ key, label, options }) => (
             <label key={key}>{label}
-              <select name={key} defaultValue={ticket[key]}>
+              <select key={ticket[key]} name={key} defaultValue={ticket[key]}>
                 {options.map((value) => <option key={value}>{value}</option>)}
               </select>
             </label>
           ))}
         </div>
-        <button>{saving ? "Saving…" : "Save changes"}</button>
+        <button>Save changes</button>
       </fieldset>
-      {error && <p role="alert">Could not update ticket. {error}</p>}
     </form>
   );
 }
@@ -59,68 +42,154 @@ export default function TechnicianDashboard() {
   const { tickets, loading, error, refresh } = useTickets();
   const [filters, setFilters] = useState({});
   const [selectedId, setSelectedId] = useState(null);
-  const [savedId, setSavedId] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const [savedMessage, setSavedMessage] = useState("");
+  const queueHeading = useRef(null);
+  const detailHeading = useRef(null);
+  const openedFrom = useRef(null);
+  const hasFilters = fields.some(({ key }) => filters[key]);
   const visibleTickets = tickets.filter((ticket) => (
     fields.every(({ key }) => !filters[key] || filters[key] === ticket[key])
   ));
   const selected = tickets.find((ticket) => ticket.id === selectedId);
 
+  useEffect(() => {
+    if (selectedId !== null) detailHeading.current?.focus();
+  }, [selectedId]);
+
+  function openTicket(id, button) {
+    if (id === selectedId) {
+      detailHeading.current?.focus();
+      return;
+    }
+    openedFrom.current = button;
+    setSelectedId(id);
+    setSaveError("");
+    setSavedMessage("");
+  }
+
+  function closeTicket() {
+    setSelectedId(null);
+    const target = openedFrom.current?.isConnected ? openedFrom.current : queueHeading.current;
+    target?.focus();
+  }
+
+  async function saveTicket(changes) {
+    if (saving) return;
+    setSaving(true);
+    setSaveError("");
+    setSavedMessage("");
+    try {
+      const updated = await apiRequest(`/tickets/${selected.id}`, {
+        method: "PATCH",
+        body: JSON.stringify(changes),
+      });
+      refresh(updated);
+      setSavedMessage(changes.status
+        ? `Ticket #${updated.id} was updated to ${updated.status}.`
+        : `Ticket #${updated.id} was updated.`);
+    } catch (error) {
+      setSaveError(error.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
-    <main className="page">
+    <main className="page technician-dashboard">
       <h1>Technician Dashboard</h1>
-      <p>Review, route, and resolve support tickets.</p>
-      <section className="panel">
-        <div className="section-heading">
-          <h2>Support tickets</h2>
-          <button type="button" onClick={() => refresh()} disabled={loading}>Refresh tickets</button>
-        </div>
-        <div className="control-row">
-          {fields.map(({ key, label, options }) => (
-            <label key={key}>Filter by {label.toLowerCase()}
-              <select value={filters[key] || ""} onChange={(event) => {
-                setFilters({ ...filters, [key]: event.target.value });
-              }}>
-                <option value="">All</option>
-                {options.map((value) => <option key={value}>{value}</option>)}
-              </select>
-            </label>
-          ))}
-        </div>
-        {loading && <p role="status">Loading tickets…</p>}
-        {error && <p role="alert">Could not load tickets. {error}</p>}
-        {!loading && !error && visibleTickets.length === 0 && <p>No matching tickets.</p>}
-        <ul className="ticket-list">
-          {visibleTickets.map((ticket) => (
-            <li key={ticket.id}>
-              <button type="button" className="ticket-link" onClick={() => {
-                setSelectedId(ticket.id);
-                setSavedId(null);
-              }}>#{ticket.id} {ticket.title}</button>
-              <p className="ticket-description">{ticket.description}</p>
-              <TicketMetadata ticket={ticket} showTeam />
-            </li>
-          ))}
-        </ul>
-      </section>
-      {selected && (
-        <section className="panel">
+      <div className={selected ? "technician-workspace has-ticket-details" : "technician-workspace"}>
+        <section className="panel" aria-labelledby="ticket-queue-heading">
           <div className="section-heading">
-            <h2>Ticket #{selected.id} · {selected.title}</h2>
-            <button type="button" onClick={() => setSelectedId(null)}>Close details</button>
+            <h2 id="ticket-queue-heading" ref={queueHeading} tabIndex={-1}>Support tickets</h2>
+            <button type="button" className="secondary-button" onClick={() => refresh()} disabled={loading || saving}>
+              Refresh tickets
+            </button>
           </div>
-          <p className="ticket-description">{selected.description}</p>
-          <TicketMetadata ticket={selected} showTeam />
-          <p>Requester {selected.requester_id ?? "Unassigned historical ticket"} · Classification {selected.classification_source}</p>
-          {selected.classification_confidence != null && (
-            <p>Model confidence {Math.round(selected.classification_confidence * 100)}%</p>
+          <div className="control-row ticket-filters">
+            {fields.map(({ key, label, options }) => (
+              <label key={key}>Filter by {label.toLowerCase()}
+                <select value={filters[key] || ""} onChange={(event) => {
+                  setFilters({ ...filters, [key]: event.target.value });
+                }}>
+                  <option value="">All</option>
+                  {options.map((value) => <option key={value}>{value}</option>)}
+                </select>
+              </label>
+            ))}
+          </div>
+          <div className="section-heading ticket-results">
+            <p aria-live="polite">
+              {tickets.length > 0 && `${visibleTickets.length} of ${tickets.length} ${tickets.length === 1 ? "ticket" : "tickets"}`}
+            </p>
+            <button type="button" className="secondary-button" onClick={() => setFilters({})} disabled={!hasFilters}>
+              Clear filters
+            </button>
+          </div>
+          {loading && <p role="status">Loading tickets…</p>}
+          {error && <p role="alert">Could not load tickets. {error}</p>}
+          {!loading && !error && visibleTickets.length === 0 && (
+            <p>{tickets.length > 0 ? "No matching tickets." : "No tickets submitted yet."}</p>
           )}
-          <TicketEditor key={`${selected.id}-${selected.updated_at}`} ticket={selected} onSaved={(updated) => {
-            setSavedId(updated.id);
-            refresh(updated);
-          }} />
-          {savedId === selected.id && <p role="status">Ticket #{savedId} was updated.</p>}
+          {visibleTickets.length > 0 && (
+            <ul className="ticket-list">
+              {visibleTickets.map((ticket) => (
+                <li key={ticket.id} className={ticket.id === selectedId ? "selected-ticket" : undefined}>
+                  <button
+                    type="button"
+                    className="ticket-link"
+                    aria-current={ticket.id === selectedId || undefined}
+                    disabled={saving}
+                    onClick={(event) => openTicket(ticket.id, event.currentTarget)}
+                  >
+                    #{ticket.id} {ticket.title}
+                  </button>
+                  <p className="ticket-preview">{ticket.description}</p>
+                  <TicketMetadata ticket={ticket} showTeam />
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
-      )}
+        {selected && (
+          <section className="panel ticket-details" aria-labelledby="ticket-detail-heading">
+            <div className="section-heading">
+              <h2 id="ticket-detail-heading" ref={detailHeading} tabIndex={-1}>Ticket #{selected.id} · {selected.title}</h2>
+              <button type="button" className="secondary-button" onClick={closeTicket} disabled={saving}>Close details</button>
+            </div>
+            <p className="ticket-description">{selected.description}</p>
+            <TicketMetadata ticket={selected} showTeam />
+            <p>Requester {selected.requester_id ?? "Unassigned historical ticket"} · Classification {selected.classification_source}</p>
+            {selected.classification_confidence != null && (
+              <p>Model confidence {Math.round(selected.classification_confidence * 100)}%</p>
+            )}
+            <div className="control-row ticket-status-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                disabled={saving || selected.status === "In Progress"}
+                onClick={() => saveTicket({ status: "In Progress" })}
+              >
+                Mark in progress
+              </button>
+              <button
+                type="button"
+                disabled={saving || selected.status === "Resolved"}
+                onClick={() => saveTicket({ status: "Resolved" })}
+              >
+                Resolve ticket
+              </button>
+            </div>
+            {saveError && <p role="alert">Could not update ticket. {saveError}</p>}
+            <div role="status">
+              {saving && <p>Saving ticket…</p>}
+              {savedMessage && <p className="ticket-save-success">{savedMessage}</p>}
+            </div>
+            <TicketEditor key={selected.id} ticket={selected} saving={saving} onSave={saveTicket} />
+          </section>
+        )}
+      </div>
     </main>
   );
 }
