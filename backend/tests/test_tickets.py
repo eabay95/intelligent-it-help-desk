@@ -15,6 +15,7 @@ from app.database import get_db
 from app.models.profile import Profile
 from app.models.ticket import Base, utc_now
 from app.services import classifier
+from app.services.routing import initial_priority
 
 TICKET = {"title": " VPN keeps dropping ", "description": "Connection drops every few minutes."}
 VALID_PREDICTION = {"category": "Network", "confidence": 0.85, "model_version": "v1"}
@@ -150,6 +151,87 @@ def test_ticket_updates_visible_to_employee(client, monkeypatch):
     assert employee_tickets[0]["status"] == "Resolved"
 
 
+def test_employee_can_edit_active_ticket_and_reopen_after_resolution(client, monkeypatch):
+    seen = mock_classifier(monkeypatch, VALID_PREDICTION)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    path = f"/tickets/{ticket['id']}"
+    details = {"title": " VPN drops on calls ", "description": " The problem also affects video calls. "}
+    client.patch(path, headers=TECH, json={
+        "status": "In Progress", "category": "Hardware", "priority": "High",
+    }).raise_for_status()
+    assert client.post(f"{path}/reopen").status_code == 409
+    updated = client.put(f"{path}/details", json=details).raise_for_status().json()
+    assert updated["title"] == "VPN drops on calls"
+    assert updated["description"] == "The problem also affects video calls."
+    assert updated["status"] == "In Progress"
+    assert updated["category"] == "Hardware"
+    assert updated["priority"] == "High"
+    assert updated["recommended_team"] == "Hardware Support"
+    assert updated["classification_source"] == "manual"
+    assert updated["created_at"] == ticket["created_at"]
+    assert updated["updated_at"] > ticket["updated_at"]
+    assert len(seen) == 1
+
+    client.patch(path, headers=TECH, json={"status": "Resolved"}).raise_for_status()
+    assert client.put(f"{path}/details", json=TICKET).status_code == 409
+    reopened = client.post(f"{path}/reopen").raise_for_status().json()
+    assert reopened["id"] == ticket["id"]
+    assert reopened["status"] == "Open"
+    assert reopened["description"] == updated["description"]
+    assert reopened["needs_priority_review"] is True
+    assert client.get("/tickets", headers=TECH, params={"status": "Open"}).json() == [reopened]
+    assert client.post(f"{path}/reopen").status_code == 409
+
+
+def test_employee_ticket_changes_enforce_owner_and_editable_fields(client, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    path = f"/tickets/{ticket['id']}"
+    assert client.put(f"{path}/details", json={**TICKET, "priority": "Critical"}).status_code == 422
+    assert client.put(f"{path}/details", json={**TICKET, "description": "   "}).status_code == 422
+    client.patch(path, headers=TECH, json={"status": "Resolved"}).raise_for_status()
+    for headers in (OTHER, TECH):
+        assert client.put(f"{path}/details", headers=headers, json=TICKET).status_code == 403
+        assert client.post(f"{path}/reopen", headers=headers).status_code == 403
+    assert client.get(path).json()["status"] == "Resolved"
+
+
+@pytest.mark.parametrize("original_prediction", [VALID_PREDICTION, {"classification_source": "fallback"}])
+def test_employee_edit_refreshes_automatic_category_and_team(client, monkeypatch, original_prediction):
+    mock_classifier(monkeypatch, original_prediction)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    path = f"/tickets/{ticket['id']}"
+    client.patch(path, headers=TECH, json={"status": "In Progress", "priority": "High"}).raise_for_status()
+    details = {"title": "Printer jams", "description": "It stops on the second page."}
+    new_prediction = {"category": "Hardware", "confidence": 0.91, "model_version": "v2"}
+    seen = mock_classifier(monkeypatch, new_prediction)
+
+    updated = client.put(f"{path}/details", json=details).raise_for_status().json()
+    assert seen == [(f"{classifier.ML_URL}/predict", details, classifier.ML_TIMEOUT)]
+    assert updated["id"] == ticket["id"]
+    assert updated["category"] == "Hardware"
+    assert updated["recommended_team"] == "Hardware Support"
+    assert updated["classification_source"] == "model"
+    assert updated["classification_confidence"] == 0.91
+    assert updated["classification_model_version"] == "v2"
+    assert updated["status"] == "In Progress"
+    assert updated["priority"] == "High"
+    assert client.get("/tickets", headers=TECH, params={"category": "Hardware"}).json() == [updated]
+
+
+def test_employee_edit_survives_unavailable_classifier(client, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    details = {"title": "Printer jams", "description": "It stops on the second page."}
+    mock_classifier(monkeypatch, {"detail": "Classifier offline"}, status=503)
+
+    updated = client.put(f"/tickets/{ticket['id']}/details", json=details).raise_for_status().json()
+    assert updated["title"] == details["title"]
+    assert updated["description"] == details["description"]
+    assert updated["category"] == ticket["category"]
+    assert updated["recommended_team"] == ticket["recommended_team"]
+
+
 @pytest.mark.parametrize("payload", [
     {"title": "", "description": "A problem"},
     {"title": " ", "description": "A problem"},
@@ -188,6 +270,61 @@ def test_priority_rules(client, monkeypatch, impact, urgency, expected):
     mock_classifier(monkeypatch, VALID_PREDICTION)
     result = client.post("/tickets", json={**TICKET, "impact": impact, "urgency": urgency}).json()
     assert result["priority"] == expected
+
+
+@pytest.mark.parametrize("description,impact,urgency,expected", [
+    ("Please install the PDF viewer whenever convenient.", None, None, "Low"),
+    ("My VPN disconnects every few minutes.", None, None, "Medium"),
+    ("We're unable to work while the invoicing app is unavailable.", "Team", "Routine", "High"),
+    ("I can no longer log in to my account.", None, None, "High"),
+    ("The invoice is due today and the export fails.", None, None, "High"),
+    ("Multiple users are unable to access the shared drive.", None, None, "High"),
+    ("The production system is down.", None, None, "High"),
+    ("The checkout is down.", "Organization", None, "Critical"),
+    ("VPN down for all employees.", None, None, "Critical"),
+    ("The connection is intermittent across the company.", None, None, "High"),
+    ("All employees need access to the new knowledge base.", None, None, "Medium"),
+    ("Company-wide outage drill this Friday.", None, None, "Medium"),
+    ("There is no company-wide outage.", None, None, "Medium"),
+    ("Production service has been restored after the outage.", None, None, "Medium"),
+    ("There is no company-wide outage, but I can’t work right now.", None, None, "High"),
+    ("No rush on updating the docs. We cannot process payments.", None, None, "High"),
+])
+def test_priority_from_description(description, impact, urgency, expected):
+    assert initial_priority(impact, urgency, description) == expected
+
+
+def test_priority_review_flag_tracks_saved_priority_and_status(client, monkeypatch):
+    mock_classifier(monkeypatch, {"detail": "Classifier offline"}, status=503)
+    created = client.post("/tickets", json={**TICKET, "description": "Email is down for all employees."})
+    assert created.status_code == 201
+    ticket = created.json()
+    assert ticket["priority"] == "Critical"
+    assert ticket["needs_priority_review"] is True
+    assert ticket["category"] == "Unclassified"
+    assert client.get("/tickets", headers=TECH, params={"priority": "Critical"}).json() == [ticket]
+
+    path = f"/tickets/{ticket['id']}"
+    response = client.patch(path, headers=TECH, json={"priority": "Medium"})
+    assert response.status_code == 200
+    assert response.json()["needs_priority_review"] is False
+
+    response = client.patch(path, headers=TECH, json={"priority": "High", "status": "In Progress"})
+    assert response.status_code == 200
+    assert response.json()["needs_priority_review"] is True
+
+    response = client.patch(path, headers=TECH, json={"status": "Resolved"})
+    assert response.status_code == 200
+    assert response.json()["needs_priority_review"] is False
+    assert client.get(path, headers=TECH).json()["priority"] == "High"
+
+
+def test_ticket_title_supplies_priority_evidence(client, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+    response = client.post("/tickets", json={"title": "Company-wide outage", "description": TICKET["description"]})
+    assert response.status_code == 201
+    assert response.json()["priority"] == "Critical"
+    assert response.json()["needs_priority_review"] is True
 
 
 def test_ml_timeout_keeps_persisted_ticket(client, monkeypatch):
@@ -243,14 +380,33 @@ def test_model_does_not_replace_manual_classification(client, monkeypatch):
     assert ticket["classification_source"] == "manual"
 
 
-def test_cross_origin_patch_preflight(client):
-    response = client.options("/tickets/1", headers={
+def test_delayed_prediction_cannot_classify_ticket_after_employee_changes_text(client, monkeypatch):
+    new_details = {"title": "Printer jams", "description": "It stops on the second page."}
+
+    def classify_after_text_edit(url, *, json, timeout):
+        if json == new_details:
+            return httpx.Response(503, request=httpx.Request("POST", url))
+        persisted = client.get("/tickets").raise_for_status().json()[0]
+        client.put(f"/tickets/{persisted['id']}/details", json=new_details).raise_for_status()
+        return httpx.Response(200, request=httpx.Request("POST", url), json=VALID_PREDICTION)
+
+    monkeypatch.setattr(classifier.httpx, "post", classify_after_text_edit)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    assert ticket["title"] == new_details["title"]
+    assert ticket["category"] == "Unclassified"
+    assert ticket["classification_source"] == "fallback"
+
+
+@pytest.mark.parametrize("method", ["PATCH", "PUT"])
+def test_cross_origin_ticket_update_preflight(client, method):
+    path = "/tickets/1/details" if method == "PUT" else "/tickets/1"
+    response = client.options(path, headers={
         "Origin": "http://localhost:5173",
-        "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Method": method,
         "Access-Control-Request-Headers": "content-type,authorization",
     })
     assert response.status_code == 200
-    assert "PATCH" in response.headers["access-control-allow-methods"]
+    assert method in response.headers["access-control-allow-methods"]
 
 
 @pytest.mark.parametrize("origin", ["http://localhost:5173", "http://127.0.0.1:5173"])

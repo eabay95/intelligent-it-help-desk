@@ -1,0 +1,161 @@
+$source_revision
+[1] "165693849d955c6da4c00bc8be8e541afec0514e"
+
+$cv
+                 family cost weighted     features bigrams min_df  accuracy
+naive_bayes naive_bayes   NA    FALSE unigrams-df2   FALSE      2 0.6306533
+logistic       logistic   10     TRUE  bigrams-df2    TRUE      2 0.7311558
+svm                 svm    1     TRUE  bigrams-df2    TRUE      2 0.7386935
+             macro_f1  log_loss     brier
+naive_bayes 0.4930340 7.3809986 0.7132455
+logistic    0.5771083 0.8509008 0.4016353
+svm         0.6024040 1.4863861 0.6549581
+
+$selected
+[1] "svm"
+
+$experiment_version
+[1] "console-ai-svm-exp-v1"
+
+$temperature
+[1] 0.2586927
+
+$train_class_counts
+labels
+       Account  Communication       Hardware Infrastructure        Network
+            57             19             18              6             54
+    RemoteWork       Security       Software       Training
+            16             34            185              9
+
+$test_class_counts
+
+       Account  Communication       Hardware Infrastructure        Network
+            14              5              4              1             14
+    RemoteWork       Security       Software       Training
+             4              8             46              3
+
+$split_groups
+train  test
+  384    97
+
+$heldout_uncalibrated
+$heldout_uncalibrated$log_loss
+[1] 1.397594
+
+$heldout_uncalibrated$brier
+[1] 0.6204617
+
+$heldout_uncalibrated$confident_errors
+[1] 0
+
+
+$heldout
+$heldout$rows
+[1] 99
+
+$heldout$accuracy
+[1] 0.7777778
+
+$heldout$macro_f1
+[1] 0.6189844
+
+$heldout$per_category
+               support precision    recall        f1
+Account             14 0.7692308 0.7142857 0.7407407
+Communication        5 0.3333333 0.2000000 0.2500000
+Hardware             4 1.0000000 1.0000000 1.0000000
+Infrastructure       1 0.0000000 0.0000000 0.0000000
+Network             14 0.7647059 0.9285714 0.8387097
+RemoteWork           4 1.0000000 0.5000000 0.6666667
+Security             8 0.7500000 0.7500000 0.7500000
+Software            46 0.7843137 0.8695652 0.8247423
+Training             3 1.0000000 0.3333333 0.5000000
+
+$heldout$confusion_matrix
+                predicted
+actual           Account Communication Hardware Infrastructure Network
+  Account             10             0        0              0       0
+  Communication        2             1        0              0       1
+  Hardware             0             0        4              0       0
+  Infrastructure       0             0        0              0       0
+  Network              0             0        0              0      13
+  RemoteWork           0             0        0              0       1
+  Security             0             0        0              0       0
+  Software             1             2        0              0       2
+  Training             0             0        0              0       0
+                predicted
+actual           RemoteWork Security Software Training Unclassified
+  Account                 0        1        3        0            0
+  Communication           0        0        1        0            0
+  Hardware                0        0        0        0            0
+  Infrastructure          0        0        1        0            0
+  Network                 0        0        1        0            0
+  RemoteWork              2        0        1        0            0
+  Security                0        6        2        0            0
+  Software                0        1       40        0            0
+  Training                0        0        2        1            0
+
+$heldout$log_loss
+[1] 0.6416686
+
+$heldout$brier
+[1] 0.2907596
+
+$heldout$confident_errors
+[1] 1
+
+
+$compatible_scenarios
+[1] 18
+
+$compatible_correct
+ console       nb logistic
+      12        6        6
+
+$diagnostics
+            id       expected compatible source_prediction      projected
+1  vpn-example        Network       TRUE           Network        Network
+2     vpn-auth        Network       TRUE           Network        Network
+3    wifi-drop        Network       TRUE          Software       Software
+4          dns        Network       TRUE           Network        Network
+5        wired        Network       TRUE           Network        Network
+6        files        Network       TRUE           Network        Network
+7        reset Account Access       TRUE           Account Account Access
+8      lockout Account Access       TRUE           Account Account Access
+9          mfa Account Access       TRUE          Software       Software
+10     onboard Account Access       TRUE          Software       Software
+11     battery       Hardware       TRUE          Software       Software
+12     printer       Hardware       TRUE          Hardware       Hardware
+13     display       Hardware       TRUE          Hardware       Hardware
+14       drive       Hardware       TRUE           Network        Network
+15       crash       Software       TRUE          Software       Software
+16     install       Software       TRUE          Software       Software
+17      office       Software       TRUE           Account Account Access
+18     browser       Software       TRUE          Software       Software
+19     routing          Other      FALSE          Software       Software
+20      retire          Other      FALSE          Software       Software
+   confidence             nb       logistic
+1   0.6871847          Other          Other
+2   0.6803846 Account Access          Other
+3   0.2007123       Hardware          Other
+4   0.4465223          Other          Other
+5   0.6210715       Software       Software
+6   0.9775713          Other          Other
+7   0.8292730 Account Access Account Access
+8   0.7443998       Software       Software
+9   0.4760795       Software          Other
+10  0.3477189       Software          Other
+11  0.4192157       Software       Software
+12  0.7880235       Hardware       Hardware
+13  0.4857202       Software       Software
+14  0.5755333       Hardware        Network
+15  0.7859802 Account Access       Software
+16  0.8355224       Software       Software
+17  0.5047401       Software       Software
+18  0.6408796       Software       Software
+19  0.3495042 Account Access       Software
+20  0.5792730          Other          Other
+
+$artifact
+[1] "console-ai-svm-exp-v1.rds"
+

@@ -161,6 +161,24 @@ button:disabled {
   margin: 4px 0 0;
 }
 
+.ticket-dialog {
+  width: min(38rem, calc(100% - 2rem));
+  max-height: calc(100% - 2rem);
+  padding: 24px;
+  border: 1px solid #dbe2ee;
+  border-radius: 10px;
+  color: inherit;
+  overflow-wrap: anywhere;
+}
+
+.ticket-dialog::backdrop {
+  background: rgb(15 23 42 / 60%);
+}
+
+.ticket-dialog form {
+  margin-top: 20px;
+}
+
 .technician-workspace {
   display: grid;
   gap: 20px;
@@ -172,7 +190,7 @@ button:disabled {
   min-width: 0;
 }
 
-.technician-dashboard .secondary-button {
+.secondary-button {
   background: #fff;
   border-color: #64748b;
   color: #1e3a8a;
@@ -188,6 +206,29 @@ button:disabled {
   margin: 0;
   min-width: 0;
   font-size: .875rem;
+}
+
+.priority-review-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.priority-review-filter input {
+  width: auto;
+  margin: 0;
+}
+
+.priority-review-badge {
+  display: block;
+  width: fit-content;
+  margin-top: 4px;
+  border-radius: 4px;
+  padding: 3px 6px;
+  background: #fef3c7;
+  color: #78350f;
+  font-size: .8rem;
+  font-weight: bold;
 }
 
 .ticket-results {
@@ -268,7 +309,7 @@ button:disabled {
 }
 
 @media (max-width: 600px) {
-  .navbar, .panel {
+  .navbar, .panel, .ticket-dialog {
     padding: 16px;
   }
 

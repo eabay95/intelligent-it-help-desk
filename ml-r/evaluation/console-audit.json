@@ -1,0 +1,202 @@
+{
+  "rows": 500,
+  "columns": [
+    "id",
+    "subject",
+    "description",
+    "priority",
+    "category",
+    "createdAt",
+    "requesterEmail"
+  ],
+  "labels": {
+    "Network": 68,
+    "Software": 231,
+    "Account": 71,
+    "Training": 12,
+    "Security": 42,
+    "Licensing": 2,
+    "Communication": 24,
+    "RemoteWork": 20,
+    "Hardware": 22,
+    "Infrastructure": 7,
+    "Performance": 1
+  },
+  "invalid": {},
+  "duplicate_ids": 0,
+  "requester_email_present": 500,
+  "distinct_requester_tokens": 59,
+  "text_audit": {
+    "rows": 500,
+    "source_labels": {
+      "Network": 68,
+      "Software": 231,
+      "Account": 71,
+      "Training": 12,
+      "Security": 42,
+      "Licensing": 2,
+      "Communication": 24,
+      "RemoteWork": 20,
+      "Hardware": 22,
+      "Infrastructure": 7,
+      "Performance": 1
+    },
+    "missing_text_rows": 0,
+    "nonblank_normalized_rows": 500,
+    "length_chars_min_p25_median_p75_max": [
+      64,
+      228,
+      352.5,
+      519,
+      3545
+    ],
+    "exact_duplicate_excess": 0,
+    "normalized_duplicate_excess": 0,
+    "normalized_conflicting_label_groups": 0,
+    "near_duplicates": {
+      "distinct_text_pairs": 0,
+      "affected_rows": 0,
+      "pairs_with_disjoint_source_labels": 0
+    },
+    "masked_template_excess": 0,
+    "masked_template_extra_matches_over_normalized": 0,
+    "largest_masked_template_group": 1,
+    "language_estimate": {
+      "sample_rows": 500,
+      "counts": {
+        "en": 496,
+        "ca": 1,
+        "undetermined": 3
+      }
+    },
+    "sensitive_pattern_row_counts": {
+      "email": 92,
+      "ipv4": 0,
+      "phone_format": 10,
+      "credential_assignment": 1,
+      "url": 69
+    },
+    "terms_by_source_label": {
+      "VPN": {
+        "Network": 11,
+        "Software": 1,
+        "Account": 0,
+        "Training": 0,
+        "Security": 1,
+        "Licensing": 0,
+        "Communication": 0,
+        "RemoteWork": 4,
+        "Hardware": 0,
+        "Infrastructure": 0,
+        "Performance": 0
+      },
+      "Wi-Fi": {
+        "Network": 2,
+        "Software": 1,
+        "Account": 0,
+        "Training": 0,
+        "Security": 0,
+        "Licensing": 0,
+        "Communication": 0,
+        "RemoteWork": 0,
+        "Hardware": 0,
+        "Infrastructure": 0,
+        "Performance": 0
+      },
+      "DNS": {
+        "Network": 1,
+        "Software": 0,
+        "Account": 0,
+        "Training": 0,
+        "Security": 0,
+        "Licensing": 0,
+        "Communication": 0,
+        "RemoteWork": 0,
+        "Hardware": 0,
+        "Infrastructure": 0,
+        "Performance": 0
+      },
+      "Hardware": {
+        "Network": 13,
+        "Software": 6,
+        "Account": 1,
+        "Training": 1,
+        "Security": 0,
+        "Licensing": 0,
+        "Communication": 0,
+        "RemoteWork": 3,
+        "Hardware": 21,
+        "Infrastructure": 0,
+        "Performance": 0
+      },
+      "Software": {
+        "Network": 16,
+        "Software": 80,
+        "Account": 13,
+        "Training": 0,
+        "Security": 13,
+        "Licensing": 2,
+        "Communication": 4,
+        "RemoteWork": 1,
+        "Hardware": 5,
+        "Infrastructure": 1,
+        "Performance": 1
+      },
+      "Account Access": {
+        "Network": 2,
+        "Software": 17,
+        "Account": 16,
+        "Training": 1,
+        "Security": 20,
+        "Licensing": 0,
+        "Communication": 1,
+        "RemoteWork": 1,
+        "Hardware": 2,
+        "Infrastructure": 0,
+        "Performance": 0
+      }
+    },
+    "distinct_normalized_term_texts": {
+      "VPN": 17,
+      "Wi-Fi": 3,
+      "DNS": 1,
+      "Hardware": 45,
+      "Software": 136,
+      "Account Access": 60
+    }
+  },
+  "groups": 484,
+  "repeated_groups": 11,
+  "largest_group": 5,
+  "mixed_label_groups": 3,
+  "groups_per_source_label": {
+    "Network": 64,
+    "Software": 231,
+    "Account": 69,
+    "Training": 12,
+    "Security": 36,
+    "Licensing": 2,
+    "Communication": 24,
+    "RemoteWork": 19,
+    "Hardware": 22,
+    "Infrastructure": 7,
+    "Performance": 1
+  },
+  "conflicting_redacted_exact_groups": 0,
+  "unsupported_labels": [
+    "Licensing",
+    "Performance"
+  ],
+  "retained_rows": 497,
+  "retained_labels": {
+    "Network": 68,
+    "Software": 231,
+    "Account": 71,
+    "Training": 12,
+    "Security": 42,
+    "Communication": 24,
+    "RemoteWork": 20,
+    "Hardware": 22,
+    "Infrastructure": 7
+  }
+}

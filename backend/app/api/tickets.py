@@ -5,7 +5,7 @@ from sqlalchemy import select, update, delete
 from sqlalchemy.orm import Session
 
 from app.api.auth import CurrentProfile, DB, require_employee, require_technician
-from app.api.schemas import Category, Priority, Status, TicketCreate, TicketRead, TicketUpdate
+from app.api.schemas import Category, Priority, Status, TicketCreate, TicketDetails, TicketRead, TicketUpdate
 from app.models.profile import Profile
 from app.models.ticket import Ticket
 from app.services.classifier import classify_ticket
@@ -13,27 +13,59 @@ from app.services.routing import TEAMS, initial_priority
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 TicketID = Annotated[int, Path(gt=0, le=2_147_483_647)]
+Employee = Annotated[Profile, Depends(require_employee)]
 
 
 def find_ticket(ticket_id: int, db: Session) -> Ticket:
-    ticket = db.get(Ticket, ticket_id)
+    ticket = db.scalar(select(Ticket).where(Ticket.id == ticket_id))
     if ticket is None:
         raise HTTPException(404, "Ticket not found.")
     return ticket
+
+
+def require_ticket_owner(ticket: Ticket, profile: Profile) -> None:
+    if ticket.requester_id != profile.id:
+        raise HTTPException(403, "You do not have access to this ticket.")
+
+
+def refresh_classification(ticket_id: int, details: TicketDetails, source: str, db: Session) -> None:
+    if source == "manual":
+        return
+    prediction = classify_ticket(details.title, details.description)
+    if prediction is None:
+        return
+
+    db.execute(
+        update(Ticket)
+        .where(
+            Ticket.id == ticket_id,
+            Ticket.classification_source == source,
+            Ticket.title == details.title,
+            Ticket.description == details.description,
+        )
+        .values(
+            category=prediction.category,
+            recommended_team=TEAMS[prediction.category],
+            classification_source="model",
+            classification_confidence=prediction.confidence,
+            classification_model_version=prediction.model_version,
+        )
+    )
+    db.commit()
 
 
 @router.post("", response_model=TicketRead, status_code=201)
 def create_ticket(
     payload: TicketCreate,
     db: DB,
-    employee: Annotated[Profile, Depends(require_employee)],
+    employee: Employee,
 ):
     ticket = Ticket(
         title=payload.title,
         description=payload.description,
         requester_id=employee.id,
         category="Unclassified",
-        priority=initial_priority(payload.impact, payload.urgency),
+        priority=initial_priority(payload.impact, payload.urgency, f"{payload.title}\n{payload.description}"),
         recommended_team=TEAMS["Unclassified"],
         status="Open",
         classification_source="fallback",
@@ -42,23 +74,8 @@ def create_ticket(
     db.flush()
     ticket_id = ticket.id
     db.commit()
-
-    prediction = classify_ticket(payload.title, payload.description)
-    if prediction is not None:
-        db.execute(
-            update(Ticket)
-            .where(Ticket.id == ticket_id, Ticket.classification_source == "fallback")
-            .values(
-                category=prediction.category,
-                recommended_team=TEAMS[prediction.category],
-                classification_source="model",
-                classification_confidence=prediction.confidence,
-                classification_model_version=prediction.model_version,
-            )
-        )
-        db.commit()
-    db.refresh(ticket)
-    return ticket
+    refresh_classification(ticket_id, payload, "fallback", db)
+    return find_ticket(ticket_id, db)
 
 
 @router.get("", response_model=list[TicketRead])
@@ -85,8 +102,42 @@ def list_tickets(
 @router.get("/{ticket_id}", response_model=TicketRead)
 def get_ticket(ticket_id: TicketID, db: DB, profile: CurrentProfile):
     ticket = find_ticket(ticket_id, db)
-    if profile.role == "employee" and ticket.requester_id != profile.id:
-        raise HTTPException(403, "You do not have access to this ticket.")
+    if profile.role == "employee":
+        require_ticket_owner(ticket, profile)
+    return ticket
+
+
+@router.put("/{ticket_id}/details", response_model=TicketRead)
+def update_ticket_details(ticket_id: TicketID, payload: TicketDetails, db: DB, employee: Employee):
+    ticket = find_ticket(ticket_id, db)
+    require_ticket_owner(ticket, employee)
+    source = db.scalar(
+        update(Ticket)
+        .where(Ticket.id == ticket_id, Ticket.requester_id == employee.id, Ticket.status.in_(("Open", "In Progress")))
+        .values(title=payload.title, description=payload.description)
+        .returning(Ticket.classification_source)
+    )
+    if source is None:
+        raise HTTPException(409, "Refresh your tickets. Only open or in-progress tickets can be edited.")
+    db.commit()
+    refresh_classification(ticket_id, payload, source, db)
+    return find_ticket(ticket_id, db)
+
+
+@router.post("/{ticket_id}/reopen", response_model=TicketRead)
+def reopen_ticket(ticket_id: TicketID, db: DB, employee: Employee):
+    ticket = find_ticket(ticket_id, db)
+    require_ticket_owner(ticket, employee)
+    reopened_id = db.scalar(
+        update(Ticket)
+        .where(Ticket.id == ticket_id, Ticket.requester_id == employee.id, Ticket.status == "Resolved")
+        .values(status="Open")
+        .returning(Ticket.id)
+    )
+    if reopened_id is None:
+        raise HTTPException(409, "Refresh your tickets. Only resolved tickets can be reopened.")
+    db.commit()
+    db.refresh(ticket)
     return ticket
 
 

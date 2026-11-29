@@ -42,15 +42,18 @@ Open [http://localhost:5173/login](http://localhost:5173/login). In PowerShell, 
 
 ## Sign in and try the dashboard
 
-1. Register or sign in as an employee. Submit a ticket from the **Employee Portal**, then sign out.
+1. Register or sign in as an employee. Submit a ticket from the **Employee Portal**, then sign out. For a priority review example, select **Organization** impact and **Blocked** urgency when submitting.
 2. On the same login page, sign in with a technician account. The app opens the **Technician Dashboard** at `/technician`.
-3. Open the submitted ticket. Choose **Mark in progress** or **Resolve ticket**. The employee can see the new status in their portal.
+3. Find the ticket in the queue. Use **Needs priority review** to show open and in-progress High or Critical tickets. Open the ticket and choose **Mark in progress** or **Resolve ticket**. The employee can see the new status in their portal.
+4. Back in the **Employee Portal**, click a ticket title to view its details. Use **Edit ticket** to update the title and description of an active ticket. The classifier uses the latest details to update automatic category and team recommendations. If the issue persists after resolution, choose **Reopen ticket** to return the same ticket to the technician queue as Open.
 
 To set up a technician account, register a separate account and confirm its email. A Supabase administrator can copy its UUID from **Authentication → Users** and run the role update in the **SQL Editor**. Sign out and back in after the update. [Grant technician access](backend/README.md#grant-technician-access)
 
+The backend estimates priority from ticket text and the reported impact and urgency. [Priority rules and evaluation](backend/README.md#priority-assignment)
+
 ## Optional ticket classifier
 
-The dashboard works with the R classifier offline. New tickets start as **Unclassified**, and technicians can assign a category manually. Priority is set from the reported impact and urgency.
+The dashboard works with the R classifier offline. New tickets start as **Unclassified**, and technicians can assign a category manually.
 
 To enable automated classification and team recommendations, install R 4.4+ and the packages in the [classifier setup guide](ml-r/README.md#train-and-run). From `ml-r/`, run `Rscript train.R` if the model artifact is missing, then start Plumber with `Rscript run.R`. Naive Bayes serves predictions, and logistic regression is retained for evaluation. See the [ML evaluation](ml-r/evaluation/model-decision.md) for current limitations.
 

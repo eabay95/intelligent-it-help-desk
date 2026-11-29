@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, StringConstraints, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, StringConstraints, computed_field, field_validator, model_validator
 
 Category = Literal["Network", "Hardware", "Software", "Account Access", "Other", "Unclassified"]
 Priority = Literal["Low", "Medium", "High", "Critical"]
@@ -13,13 +13,11 @@ Title = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, ma
 Description = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=5000)]
 
 
-class TicketCreate(BaseModel):
+class TicketDetails(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: Title
     description: Description
-    impact: Impact | None = None
-    urgency: Urgency | None = None
 
     @field_validator("title", "description")
     @classmethod
@@ -27,6 +25,11 @@ class TicketCreate(BaseModel):
         if "\0" in value:
             raise ValueError("Ticket text cannot contain null characters.")
         return value
+
+
+class TicketCreate(TicketDetails):
+    impact: Impact | None = None
+    urgency: Urgency | None = None
 
 
 class TicketUpdate(BaseModel):
@@ -60,3 +63,8 @@ class TicketRead(BaseModel):
     classification_model_version: str | None
     created_at: datetime
     updated_at: datetime
+
+    @computed_field
+    @property
+    def needs_priority_review(self) -> bool:
+        return self.status in ("Open", "In Progress") and self.priority in ("High", "Critical")

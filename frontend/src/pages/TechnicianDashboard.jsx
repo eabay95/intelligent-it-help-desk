@@ -48,8 +48,9 @@ export default function TechnicianDashboard() {
   const queueHeading = useRef(null);
   const detailHeading = useRef(null);
   const openedFrom = useRef(null);
-  const hasFilters = fields.some(({ key }) => filters[key]);
+  const hasFilters = Object.values(filters).some(Boolean);
   const visibleTickets = tickets.filter((ticket) => (
+    (!filters.needsReview || ticket.needs_priority_review) &&
     fields.every(({ key }) => !filters[key] || filters[key] === ticket[key])
   ));
   const selected = tickets.find((ticket) => ticket.id === selectedId);
@@ -118,6 +119,14 @@ export default function TechnicianDashboard() {
                 </select>
               </label>
             ))}
+            <label className="priority-review-filter">
+              <input
+                type="checkbox"
+                checked={Boolean(filters.needsReview)}
+                onChange={(event) => setFilters({ ...filters, needsReview: event.target.checked })}
+              />
+              Needs priority review
+            </label>
           </div>
           <div className="section-heading ticket-results">
             <p aria-live="polite">
@@ -146,7 +155,7 @@ export default function TechnicianDashboard() {
                     #{ticket.id} {ticket.title}
                   </button>
                   <p className="ticket-preview">{ticket.description}</p>
-                  <TicketMetadata ticket={ticket} showTeam />
+                  <TicketMetadata ticket={ticket} showTeam showPriorityReview />
                 </li>
               ))}
             </ul>
@@ -159,7 +168,7 @@ export default function TechnicianDashboard() {
               <button type="button" className="secondary-button" onClick={closeTicket} disabled={saving}>Close details</button>
             </div>
             <p className="ticket-description">{selected.description}</p>
-            <TicketMetadata ticket={selected} showTeam />
+            <TicketMetadata ticket={selected} showTeam showPriorityReview />
             <p>Requester {selected.requester_id ?? "Unassigned historical ticket"} · Classification {selected.classification_source}</p>
             {selected.classification_confidence != null && (
               <p>Model confidence {Math.round(selected.classification_confidence * 100)}%</p>

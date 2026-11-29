@@ -1,0 +1,122 @@
+{
+  "columns": [
+    "label",
+    "length",
+    "text"
+  ],
+  "invalid_rows": 0,
+  "published_splits": {
+    "train": 9354,
+    "val": 1169,
+    "test": 1170
+  },
+  "normalized_exact_overlap": {
+    "train_val": 6,
+    "train_test": 9,
+    "val_test": 1
+  },
+  "clean_equals_split_multiset": true,
+  "audit": {
+    "rows": 11693,
+    "source_labels": {
+      "billing": 1972,
+      "technical": 1974,
+      "cancellation": 1872,
+      "upgrade": 1958,
+      "complaint": 1949,
+      "api": 1968
+    },
+    "missing_text_rows": 0,
+    "nonblank_normalized_rows": 11693,
+    "length_chars_min_p25_median_p75_max": [
+      32,
+      62,
+      70,
+      79,
+      141
+    ],
+    "exact_duplicate_excess": 0,
+    "normalized_duplicate_excess": 63,
+    "normalized_conflicting_label_groups": 0,
+    "near_duplicates": {
+      "distinct_text_pairs": 179,
+      "affected_rows": 336,
+      "pairs_with_disjoint_source_labels": 0
+    },
+    "masked_template_excess": 65,
+    "masked_template_extra_matches_over_normalized": 2,
+    "largest_masked_template_group": 3,
+    "language_estimate": {
+      "sample_rows": 500,
+      "counts": {
+        "en": 496,
+        "undetermined": 4
+      }
+    },
+    "sensitive_pattern_row_counts": {
+      "email": 0,
+      "ipv4": 0,
+      "phone_format": 0,
+      "credential_assignment": 0,
+      "url": 0
+    },
+    "terms_by_source_label": {
+      "VPN": {
+        "billing": 0,
+        "technical": 0,
+        "cancellation": 0,
+        "upgrade": 0,
+        "complaint": 0,
+        "api": 0
+      },
+      "Wi-Fi": {
+        "billing": 0,
+        "technical": 3,
+        "cancellation": 0,
+        "upgrade": 0,
+        "complaint": 0,
+        "api": 0
+      },
+      "DNS": {
+        "billing": 0,
+        "technical": 0,
+        "cancellation": 0,
+        "upgrade": 0,
+        "complaint": 0,
+        "api": 0
+      },
+      "Hardware": {
+        "billing": 0,
+        "technical": 4,
+        "cancellation": 0,
+        "upgrade": 0,
+        "complaint": 0,
+        "api": 7
+      },
+      "Software": {
+        "billing": 31,
+        "technical": 350,
+        "cancellation": 0,
+        "upgrade": 0,
+        "complaint": 9,
+        "api": 137
+      },
+      "Account Access": {
+        "billing": 0,
+        "technical": 80,
+        "cancellation": 0,
+        "upgrade": 0,
+        "complaint": 0,
+        "api": 91
+      }
+    },
+    "distinct_normalized_term_texts": {
+      "VPN": 0,
+      "Wi-Fi": 3,
+      "DNS": 0,
+      "Hardware": 11,
+      "Software": 526,
+      "Account Access": 171
+    }
+  }
+}

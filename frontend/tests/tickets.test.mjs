@@ -17,6 +17,7 @@ const example = {
   recommended_team: "Network Support",
   status: "Open",
   classification_source: "model",
+  created_at: "2026-01-01T11:55:00Z",
   updated_at: "2026-01-01T12:00:00Z",
 };
 
@@ -48,6 +49,12 @@ before(async () => {
     FormData: dom.window.FormData,
     IS_REACT_ACT_ENVIRONMENT: true,
   });
+  const dialog = dom.window.HTMLDialogElement.prototype;
+  dialog.showModal ??= function () { this.open = true; };
+  dialog.close ??= function () {
+    this.open = false;
+    this.dispatchEvent(new window.Event("close"));
+  };
   ({ createRoot } = await import("react-dom/client"));
   server = await createServer({ server: { middlewareMode: true, ws: false }, appType: "custom" });
   ({ default: EmployeePortal } = await server.ssrLoadModule("/src/pages/EmployeePortal.jsx"));
@@ -193,6 +200,45 @@ test("an unsuccessful submission displays the API error and preserves the draft"
   assert.doesNotMatch(body.textContent, /was submitted/);
 });
 
+test("employee edits a ticket and sees its updated title and recommended team", async () => {
+  let ticket = example;
+  let attempt = 0;
+  globalThis.fetch = async (url, options) => {
+    if (options.method === "PUT") {
+      assert.equal(new URL(url).pathname, "/tickets/42/details");
+      const changes = JSON.parse(options.body);
+      assert.deepEqual(changes, { title: "Laptop loses power", description: "The laptop shuts down even when plugged in." });
+      attempt += 1;
+      if (attempt === 1) return response({ detail: "Ticket storage is unavailable." }, 503);
+      ticket = { ...ticket, ...changes, category: "Hardware", recommended_team: "Hardware Support" };
+      return response(ticket);
+    }
+    return response([ticket]);
+  };
+  await render(EmployeePortal);
+  await click(body.querySelector('.ticket-list button[aria-haspopup="dialog"]'));
+  const dialog = body.querySelector("dialog[open]");
+  assert.ok(dialog);
+  for (const text of [example.title, example.description, "Open", "Network Support", "Submitted", "Last updated"]) {
+    assert.ok(dialog.textContent.includes(text));
+  }
+  await click([...dialog.querySelectorAll("button")].find((button) => button.textContent.trim() === "Edit ticket"));
+  const form = dialog.querySelector("form");
+  assert.equal(document.activeElement, form.elements.title);
+  assert.equal(form.elements.description.value, example.description);
+  form.elements.title.value = "Laptop loses power";
+  form.elements.description.value = "The laptop shuts down even when plugged in.";
+  await submit(form);
+  assert.match(dialog.querySelector('[role="alert"]').textContent, /storage is unavailable/);
+  assert.equal(form.elements.description.value, "The laptop shuts down even when plugged in.");
+  await submit(form);
+  assert.match(dialog.querySelector('[role="status"]').textContent, /Recommended team is now Hardware Support/);
+  assert.match(dialog.querySelector(".ticket-description").textContent, /shuts down even when plugged in/);
+  assert.match(body.querySelector(".ticket-list").textContent, /Laptop loses power.*Hardware Support/);
+  await click(dialog.querySelector(".section-heading button"));
+  assert.equal(body.querySelector("dialog"), null);
+});
+
 test("technician filters tickets and saves status, category, and priority overrides", async () => {
   useSession(technician);
   let ticket = example;
@@ -243,6 +289,37 @@ test("technician filters tickets and saves status, category, and priority overri
   assert.match(body.textContent, /Ticket #42 was updated/);
   await click(body.querySelector(".ticket-details .section-heading button"));
   assert.equal(document.activeElement, openTicket);
+});
+
+test("technicians can filter for flagged tickets and resolving a ticket clears the flag", async () => {
+  useSession(technician);
+  let flagged = { ...example, id: 44, title: "Company-wide outage", priority: "Critical", needs_priority_review: true };
+  globalThis.fetch = async (url, options) => {
+    if (options.method === "PATCH") {
+      assert.equal(new URL(url).pathname, "/tickets/44");
+      assert.deepEqual(JSON.parse(options.body), { status: "Resolved" });
+      flagged = { ...flagged, status: "Resolved", needs_priority_review: false };
+      return response(flagged);
+    }
+    return response([flagged, example]);
+  };
+  await render(TechnicianDashboard);
+  assert.equal(body.querySelectorAll(".ticket-list li").length, 2);
+  assert.equal(body.querySelectorAll(".ticket-list .priority-review-badge").length, 1);
+  const reviewFilter = body.querySelector(".priority-review-filter input");
+  await click(reviewFilter);
+  assert.equal(reviewFilter.checked, true);
+  assert.equal(body.querySelectorAll(".ticket-list li").length, 1);
+  assert.match(body.querySelector(".ticket-list").textContent, /Company-wide outage/);
+  await click(body.querySelector(".ticket-link"));
+  assert.match(body.querySelector(".ticket-details .priority-review-badge").textContent, /Needs priority review/);
+  const [, resolve] = body.querySelectorAll(".ticket-status-actions button");
+  await click(resolve);
+  assert.match(body.textContent, /No matching tickets/);
+  assert.equal(body.querySelector(".ticket-details .priority-review-badge"), null);
+  await click([...body.querySelectorAll("button")].find((button) => button.textContent.trim() === "Clear filters"));
+  assert.equal(reviewFilter.checked, false);
+  assert.equal(body.querySelectorAll(".ticket-list li").length, 2);
 });
 
 test("quick status updates keep the ticket and routing draft intact on a failed save", async () => {
@@ -436,7 +513,7 @@ test("requests password recovery and updates the password from an authenticated 
   assert.match(body.textContent, /Password updated/);
 });
 
-test("employees and technicians sign in, sign out, and resolve a ticket across sessions", async () => {
+test("technicians resolve a ticket and its employee can reopen it across sessions", async () => {
   useSession(null);
   let ticket;
   auth.signInWithPassword = async ({ email }) => {
@@ -449,6 +526,11 @@ test("employees and technicians sign in, sign out, and resolve a ticket across s
     if (path === "/auth/me") return response(actor);
     if (options.method === "POST") {
       assert.equal(actor, employee);
+      if (path === "/tickets/42/reopen") {
+        assert.equal(ticket.status, "Resolved");
+        ticket = { ...ticket, status: "Open", updated_at: new Date().toISOString() };
+        return response(ticket);
+      }
       ticket = example;
       return response(ticket, 201);
     }
@@ -488,6 +570,18 @@ test("employees and technicians sign in, sign out, and resolve a ticket across s
   await click(body.querySelector("nav button"));
   await login("employee@example.test", "Employee Portal");
   assert.match(body.querySelector(".ticket-list").textContent, /Resolved/);
+  await click(body.querySelector(".ticket-list button"));
+  const dialog = body.querySelector("dialog[open]");
+  const reopen = [...dialog.querySelectorAll("button")].find((button) => button.textContent.trim() === "Reopen ticket");
+  assert.doesNotMatch(dialog.textContent, /Edit ticket/);
+  await click(reopen);
+  assert.match(dialog.textContent, /Ticket #42 was reopened/);
+  assert.match(dialog.textContent, /Edit ticket/);
+  assert.match(body.querySelector(".ticket-list").textContent, /Open/);
+  await click(dialog.querySelector(".section-heading button"));
+  await click(body.querySelector("nav button"));
+  await login("tech@example.test", "Technician Dashboard");
+  assert.match(body.querySelector(".ticket-list").textContent, /#42.*Open/);
 });
 
 test("API refreshes an expired token and preserves the session on a 403", async () => {

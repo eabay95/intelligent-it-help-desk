@@ -1,0 +1,63 @@
+{
+  "source_rows": 47837,
+  "valid_rows": 47837,
+  "exclusions": {
+    "excess_exact_normalized_copies": 0
+  },
+  "source_label_counts": {
+    "Access": 7125,
+    "Administrative rights": 1760,
+    "HR Support": 10915,
+    "Hardware": 13617,
+    "Internal Project": 2119,
+    "Miscellaneous": 7060,
+    "Purchase": 2464,
+    "Storage": 2777
+  },
+  "groups": 46345,
+  "multirow_groups": 448,
+  "largest_group": 211,
+  "near_pairs": 6192,
+  "mixed_label_groups": 28,
+  "partitions": {
+    "train": {
+      "rows": 28704,
+      "labels": {
+        "Access": 4275,
+        "Administrative rights": 1056,
+        "HR Support": 6549,
+        "Hardware": 8170,
+        "Internal Project": 1272,
+        "Miscellaneous": 4236,
+        "Purchase": 1479,
+        "Storage": 1667
+      }
+    },
+    "validation": {
+      "rows": 9567,
+      "labels": {
+        "Access": 1425,
+        "Administrative rights": 352,
+        "HR Support": 2183,
+        "Hardware": 2724,
+        "Internal Project": 423,
+        "Miscellaneous": 1412,
+        "Purchase": 493,
+        "Storage": 555
+      }
+    },
+    "test": {
+      "rows": 9566,
+      "labels": {
+        "Access": 1425,
+        "Administrative rights": 352,
+        "HR Support": 2183,
+        "Hardware": 2723,
+        "Internal Project": 424,
+        "Miscellaneous": 1412,
+        "Purchase": 492,
+        "Storage": 555
+      }
+    }
+  }
+}

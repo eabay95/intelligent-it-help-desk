@@ -78,13 +78,47 @@ Expect exactly one row. Demote by changing the role to `employee` with a UUID-sc
 | POST | `/tickets` | Employees, with server-assigned requester |
 | GET | `/tickets` | Employees see their own tickets. Technicians see all tickets. Optional filters are `status`, `category`, and `priority`. |
 | GET | `/tickets/{id}` | Owner or technician |
+| PUT | `/tickets/{id}/details` | Employee owner. Updates the title and description of an Open or In Progress ticket. |
+| POST | `/tickets/{id}/reopen` | Employee owner. Returns a Resolved ticket to Open. |
 | PATCH | `/tickets/{id}` | Technicians. Accepts status, category, and priority. |
 
 Missing or rejected bearer tokens receive HTTP 401. Unauthorized actions receive HTTP 403. The API accepts `Open`, `In Progress`, and `Resolved` as statuses. Titles and descriptions are limited to 160 and 5,000 characters.
 
-Tickets are committed before classification. A valid Plumber response sets the category, suggested team, model version, and any confidence score. Unavailable classification leaves `Unclassified` with source `fallback` and routes the ticket to General Support. A manual category override clears the prior prediction metadata and recalculates the team. A pending classification respects technician overrides.
+Employee edits accept the complete title and description. An employee edit or reopen returns HTTP 409 if the ticket's current status prevents the action.
 
-Priority is **Critical** for Organization and Blocked, **High** for Organization or Blocked, **Low** for Individual and Routine, and **Medium** otherwise. The allowed impact values are Individual, Team, and Organization. The allowed urgency values are Routine and Blocked. Routing defaults are Network Support, Hardware Support, Application Support, and Identity & Access Support for Network, Hardware, Software, and Account Access respectively. Other and Unclassified route to General Support.
+Ticket submissions and edits are saved before classification. A valid Plumber response updates the category, recommended team, model version, and any confidence score. The result applies to the title and description evaluated by the model. When classification is unavailable, a new ticket starts as `Unclassified` with General Support and an edited ticket retains its current routing. A technician's manual category selection takes precedence and clears the prior prediction metadata.
+
+Routing defaults are Network Support, Hardware Support, Application Support, and Identity & Access Support for Network, Hardware, Software, and Account Access respectively. Other and Unclassified route to General Support.
+
+## Priority assignment
+
+FastAPI estimates priority at submission using the title, description, and optional impact and urgency selections. The rules look for explicit English signals such as a company-wide outage, blocked work, or a near-term deadline. A clear blocking or widespread-impact signal in the text can raise the priority even when the reported urgency is Routine or the impact field is blank.
+
+| Priority | When assigned |
+| --- | --- |
+| Critical | Organization-wide impact and blocked work, reported in the form or indicated by the text |
+| High | Organization-wide impact, blocked work, or time-sensitive work |
+| Low | Individual and Routine, or text that explicitly says the issue can wait with individual or unspecified impact |
+| Medium | All other reports |
+
+The ticket response includes `needs_priority_review`, which is true for Open or In Progress tickets whose current priority is High or Critical. The dashboard displays the flag and can filter for it. A technician can override the priority, and resolving the ticket clears the flag. Existing tickets use their stored priority for this flag.
+
+### Labeled evaluation
+
+The evaluation uses text alone because neither source provides this app's impact and urgency selections. Console AI contributes 500 synthetic tickets with title and description. Its `Urgent` label maps to Critical. The Mendeley v3 export contributes 347 labeled Ticket and HD Service records, using the first available public reporter comment as the description. `Lowest` maps to Low, and `Highest` and `Blocker` map to Critical. Unlabeled records and private comments are excluded. [Pinned Console AI release](https://huggingface.co/datasets/Console-AI/IT-helpdesk-synthetic-tickets/tree/165693849d955c6da4c00bc8be8e541afec0514e) · [Mendeley v3 release](https://data.mendeley.com/datasets/btm76zndnt/3)
+
+| Dataset | Exact agreement | Previous rules with no form inputs | Macro F1 | High/Critical review precision | High/Critical review recall |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Console AI synthetic | 295/500 (59.0%) | 293/500 (58.6%) | 0.276 | 3/4 (75.0%) | 3/203 (1.5%) |
+| Mendeley operational | 149/347 (42.9%) | 149/347 (42.9%) | 0.154 | 3/4 (75.0%) | 3/189 (1.6%) |
+
+The previous rules assigned Medium when form inputs were absent. The new text rules missed most cases labeled High or Critical and predicted zero Critical tickets on these two samples. Each precision estimate is based on four flags. The Mendeley comment can come from later in the issue thread, and the source labels reflect a different workflow. These exploratory results measure agreement with the mapped labels. The reported impact and urgency are important for consistent triage, and the combined workflow is covered by API tests.
+
+To reproduce the evaluation, place Console AI's `tickets.csv` and the Mendeley `issues.csv` and `sample_utterances.csv` in local directories. Run from `backend/`. The script prints a confusion matrix and aggregate metrics for each source.
+
+```sh
+uv run python -m scripts.evaluate_priority --console path/to/tickets.csv --mendeley path/to/mendeley
+```
 
 ## Security model
 

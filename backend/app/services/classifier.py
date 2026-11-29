@@ -34,5 +34,5 @@ def classify_ticket(title: str, description: str) -> Prediction | None:
         if prediction.category != "Unclassified":
             return prediction
     except (httpx.HTTPError, ValidationError, ValueError) as error:
-        logger.warning("Ticket classification unavailable (%s); keeping fallback", type(error).__name__)
+        logger.warning("Ticket classification unavailable (%s)", type(error).__name__)
     return None
