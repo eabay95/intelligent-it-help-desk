@@ -1,48 +1,58 @@
 # Intelligent IT Help Desk
 
-## Overview
+Employees submit IT support tickets and track their progress. Technicians filter the queue by category, priority, or status and update tickets as they work on them. The app uses Supabase for sign-in and ticket storage.
 
-Employees submit IT support tickets and track their progress. Technicians review and resolve tickets with category, priority, and support-team suggestions.
+## First-time setup
 
-## Features
+1. Install Node.js 22.12+ or 24, Python 3.14, and `uv`.
+2. Create a Supabase development project and enable email sign-in. Follow the [Supabase setup guide](backend/README.md#configure-supabase).
+3. If the `.env` files are missing, copy `backend/.env.example` to `backend/.env` and `frontend/.env.example` to `frontend/.env`. Set the Supabase project URL and publishable key in both files. Put the PostgreSQL connection string in `backend/.env` as `DATABASE_URL`.
 
-- Employee registration, login, ticket submission, and status tracking
-- Role-based technician dashboard for filtering, updating, and resolving tickets
-- Automated R ticket classification, rule-based priority, and team recommendations
-- Ticket storage in Supabase PostgreSQL and manual triage when classification is unavailable
+From the repository root, install the dependencies and apply the database migration. If your database already has tickets, review the [migration guide](backend/README.md#migrations-and-existing-tickets) before running `alembic upgrade head`.
 
-## Tech Stack
-
-- **Frontend** — React, JavaScript, Vite
-- **Backend** — Python, FastAPI, SQLAlchemy, Alembic
-- **Database and authentication** — Supabase PostgreSQL and Supabase Auth
-- **Machine learning** — R, TF-IDF, and Plumber. Naive Bayes serves predictions and logistic regression is retained for evaluation.
-
-## Project Structure
-
-```text
-intelligent-it-help-desk/
-├── frontend/   React portal and frontend tests
-├── backend/    FastAPI, Supabase integration, migrations, and backend tests
-├── ml-r/       Classifier, Plumber, evaluation, and ML tests
-├── infra/      Reserved for deployment configuration
-├── docs/       Project planning and technical notes
-└── tests/      Reserved for shared integration tests
+```sh
+cd frontend
+npm ci
+cd ../backend
+uv sync --locked
+uv run --env-file .env alembic upgrade head
 ```
 
-## Getting Started
+## Run locally
 
-Install Node.js 22.12+ or 24, Python 3.14 (the repository pin), uv, and R 4.4+. Set up a [Supabase project and Email Auth](backend/README.md#configure-supabase), then copy `frontend/.env.example` and `backend/.env.example` to `.env` in their respective directories. Keep the database URI in the backend only.
+Open two terminals from the repository root and keep both running.
 
-| Directory | Commands |
-| --- | --- |
-| `frontend/` | Run `npm ci`. |
-| `backend/` | Run `uv sync --locked`. After reviewing the [migration guide](backend/README.md#migrations-and-existing-tickets), run `uv run --env-file .env alembic upgrade head` against the intended database. |
-| `ml-r/` | Install the [R dependencies](ml-r/README.md#train-and-run). If the baseline artifact is missing, run `Rscript train.R`. Start Plumber with `Rscript run.R`. |
-| `backend/` | Start FastAPI with `uv run uvicorn main:app --reload --env-file .env`. |
-| `frontend/` | Run `npm run dev` and open the printed URL. See the [frontend guide](frontend/README.md) for alternate ports. |
+**Terminal 1 — Backend**
 
-Use separate terminals for the running services. The root `compose.yaml` is optional and starts standalone PostgreSQL for local database tests.
+```sh
+cd backend
+uv run uvicorn main:app --reload --env-file .env
+```
+
+The API runs at [http://127.0.0.1:8000](http://127.0.0.1:8000). On Windows, if `uv` is unavailable and `backend/.venv` already exists, run `.\.venv\Scripts\python.exe -m uvicorn main:app --reload --env-file .env` from `backend/`.
+
+**Terminal 2 — Frontend**
+
+```sh
+cd frontend
+npm run dev
+```
+
+Open [http://localhost:5173/login](http://localhost:5173/login). In PowerShell, use `npm.cmd` if script execution blocks `npm`. If port 5173 is occupied, follow the [alternate port setup](frontend/README.md#setup-and-run).
+
+## Sign in and try the dashboard
+
+1. Register or sign in as an employee. Submit a ticket from the **Employee Portal**, then sign out.
+2. On the same login page, sign in with a technician account. The app opens the **Technician Dashboard** at `/technician`.
+3. Open the submitted ticket. Choose **Mark in progress** or **Resolve ticket**. The employee can see the new status in their portal.
+
+To set up a technician account, register a separate account and confirm its email. A Supabase administrator can copy its UUID from **Authentication → Users** and run the role update in the **SQL Editor**. Sign out and back in after the update. [Grant technician access](backend/README.md#grant-technician-access)
+
+## Optional ticket classifier
+
+The dashboard works with the R classifier offline. New tickets start as **Unclassified**, and technicians can assign a category manually. Priority is set from the reported impact and urgency.
+
+To enable automated classification and team recommendations, install R 4.4+ and the packages in the [classifier setup guide](ml-r/README.md#train-and-run). From `ml-r/`, run `Rscript train.R` if the model artifact is missing, then start Plumber with `Rscript run.R`. Naive Bayes serves predictions, and logistic regression is retained for evaluation. See the [ML evaluation](ml-r/evaluation/model-decision.md) for current limitations.
 
 ## Testing
 
@@ -50,12 +60,15 @@ Use separate terminals for the running services. The root `compose.yaml` is opti
 - `frontend/` — `npm test`, `npm run lint`, and `npm run build`
 - `ml-r/` — `Rscript test.R` and, with Plumber running, `Rscript test-api.R`
 
-## Team Responsibilities
+The root [Compose file](compose.yaml) can start standalone PostgreSQL for optional database tests.
 
-- **Frontend** — React interface and user workflows
-- **Backend** — FastAPI, Supabase, authentication, and the database
-- **Machine learning** — R classifier, evaluation, and Plumber
+## Project structure
 
-## Project Status
-
-The MVP supports employee submission through technician resolution. AWS deployment and improved classification of operational tickets are planned. See the [ML evaluation](ml-r/evaluation/model-decision.md) for current limitations.
+| Directory | What it contains |
+| --- | --- |
+| `frontend/` | React and Vite employee portal, technician dashboard, and frontend tests |
+| `backend/` | FastAPI, SQLAlchemy, Supabase integration, Alembic migrations, and backend tests |
+| `ml-r/` | R ticket classifier, Plumber API, evaluation, and tests |
+| `infra/` | Terraform configuration for AWS |
+| `docs/` | Project planning and technical notes |
+| `tests/` | Reserved for shared integration tests |
