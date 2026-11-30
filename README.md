@@ -20,6 +20,34 @@ uv run --env-file .env alembic upgrade head
 
 ## Run locally
 
+### Quick Start (Windows)
+
+After first-time setup, install R with the runtime packages in the [classifier setup guide](ml-r/README.md#train-and-run) and make sure the existing model artifact is available. The launcher checks for Node.js, npm, `uv`, Rscript, installed dependencies, and both application `.env` files before starting.
+
+From the repository root in PowerShell, run the following.
+
+```powershell
+.\start.ps1
+```
+
+Use `-OpenBrowser` to open the employee login page once the stack is ready, or `-Help` to see usage. You can also call each script by its full path from another directory. To stop the processes started by the launcher, run the following.
+
+```powershell
+.\stop.ps1
+```
+
+| Service | Local address |
+| --- | --- |
+| React login | [http://localhost:5174/login](http://localhost:5174/login) |
+| FastAPI | [http://127.0.0.1:8000](http://127.0.0.1:8000) · [API docs](http://127.0.0.1:8000/docs) |
+| R Plumber | [http://127.0.0.1:8001](http://127.0.0.1:8001) · [API docs](http://127.0.0.1:8001/__docs__/) |
+
+The launcher uses `backend/.env` and `frontend/.env` and inherits `MODEL_PATH` and `R_LIBS_USER` from your shell. Keep `http://localhost:5174` in the backend's `FRONTEND_URL` and configure the matching login and password reset URLs in Supabase. The frontend API URL and backend ML service URL should point to the local ports above. [Frontend origin and redirect setup](frontend/README.md#setup-and-run)
+
+The launcher prints a `.run/<run-id>/` log directory with separate `plumber`, `backend`, and `frontend` logs and error logs. If a port is occupied, use the already-running service or stop it from its original terminal before retrying the launcher. If Rscript is missing from `PATH` and `Program Files\R`, pass `-RscriptPath 'C:\path\to\Rscript.exe'` or set `RSCRIPT_PATH`. If PowerShell blocks local scripts, `Set-ExecutionPolicy -Scope Process RemoteSigned` permits them for the current terminal where policy allows.
+
+### Start services manually
+
 Open two terminals from the repository root and keep both running.
 
 **Terminal 1 — Backend**
@@ -68,6 +96,7 @@ To enable automated classification and team recommendations, install R 4.4+ and 
 - `backend/` — `uv run pytest`
 - `frontend/` — `npm test`, `npm run lint`, and `npm run build`
 - `ml-r/` — `Rscript test.R` and, with Plumber running, `Rscript test-api.R`
+- Windows launcher — `.\tests\windows-stack.test.ps1` runs an isolated stack on temporary loopback ports.
 
 The root [Compose file](compose.yaml) can start standalone PostgreSQL for optional database tests.
 
@@ -80,4 +109,4 @@ The root [Compose file](compose.yaml) can start standalone PostgreSQL for option
 | `ml-r/` | R ticket classifier, Plumber API, evaluation, and tests |
 | `infra/` | Terraform configuration for AWS |
 | `docs/` | Project planning and technical notes |
-| `tests/` | Reserved for shared integration tests |
+| `tests/` | Windows stack integration test |

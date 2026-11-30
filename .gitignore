@@ -39,6 +39,7 @@ dist/
 *.db-shm
 *.db-journal
 *.log
+/.run/
 logs/
 .downloads/
 *.download
