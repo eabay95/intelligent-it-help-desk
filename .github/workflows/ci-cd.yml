@@ -143,8 +143,8 @@ jobs:
       group: helpdesk-ec2-deployment
       cancel-in-progress: false
     env:
-      AWS_REGION: ${{ vars.HELPDESK_AWS_REGION }}
-      INSTANCE_ID: ${{ vars.HELPDESK_INSTANCE_ID }}
+      AWS_REGION: ${{ secrets.HELPDESK_AWS_REGION }}
+      INSTANCE_ID: ${{ secrets.HELPDESK_INSTANCE_ID }}
     steps:
       - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6
         with:
