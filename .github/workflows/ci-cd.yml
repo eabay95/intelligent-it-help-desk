@@ -42,12 +42,12 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: postgres.kfqoqkseyqezhzjshmmw
+          POSTGRES_USER: helpdesk
           POSTGRES_PASSWORD: test-only
-          POSTGRES_DB: ${{ secrets.DB_PASSWORD }}
+          POSTGRES_DB: helpdesk
         ports:
           - 5432/tcp
-        options: --health-cmd="pg_isready -U postgres.kfqoqkseyqezhzjshmmw -d postgres" --health-interval=5s --health-timeout=3s --health-retries=10
+        options: --health-cmd="pg_isready -U helpdesk -d helpdesk" --health-interval=5s --health-timeout=3s --health-retries=10
     defaults:
       run:
         working-directory: backend
