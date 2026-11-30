@@ -15,6 +15,12 @@ Vite stops if its requested port is occupied. To run alongside another app on po
 
 Use the Employee Portal to submit and track requests. A technician signs in separately and can filter tickets, view details, and change status, category, or priority. For an expired session, the API client attempts one refresh and redirects to sign-in if the session is no longer valid. A permission error keeps the signed-in session. For account recovery, use **Forgot password?** and open the link from Supabase in your browser.
 
+## Ticket conversations
+
+Open a ticket to find **Conversation**. A technician claims the ticket with **Assign to me**. Only the requester and assigned technician can read its messages. Technicians can select **Internal note** to write a private entry. Use **Load older messages** for earlier history. When a ticket is Resolved, its conversation is read-only and a technician can reopen it.
+
+Set `VITE_TICKET_REALTIME=true` in `frontend/.env` after the private policies are installed and public channels are disabled on the Supabase project. Restart Vite. **Live updates** appears after the private channel joins. The app checks the API during disconnects and catches up after a rejoin. [Supabase setup and two-account walkthrough](../backend/README.md#private-realtime)
+
 ## Testing
 
 ```powershell

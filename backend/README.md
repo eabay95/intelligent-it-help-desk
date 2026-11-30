@@ -79,16 +79,66 @@ Expect exactly one row. Demote by changing the role to `employee` with a UUID-sc
 | GET | `/tickets` | Employees see their own tickets. Technicians see all tickets. Optional filters are `status`, `category`, and `priority`. |
 | GET | `/tickets/{id}` | Owner or technician |
 | PUT | `/tickets/{id}/details` | Employee owner. Updates the title and description of an Open or In Progress ticket. |
-| POST | `/tickets/{id}/reopen` | Employee owner. Returns a Resolved ticket to Open. |
+| POST | `/tickets/{id}/reopen` | Technician. Returns a Resolved ticket to Open. |
 | PATCH | `/tickets/{id}` | Technicians. Accepts status, category, and priority. |
+| GET | `/tickets/{id}/conversation` | Employee owner or technician. Returns assignment, capabilities, and the authorized viewer's Realtime topic where available. |
+| PUT | `/tickets/{id}/assignment` | Technician. Claims the ticket for the signed-in technician. |
+| GET | `/tickets/{id}/messages` | Employee owner or assigned technician. Returns `{messages, has_more}` in ascending `(created_at, id)` order. Use `limit` (1–100, default 50) with either a visible `before` or `after` message UUID. |
+| POST | `/tickets/{id}/messages` | Employee owner or assigned technician. Accepts `message`, optional `is_internal`, and an optional `request_id` for retries. Returns the committed message with a server-generated ID and timestamp. |
 
 Missing or rejected bearer tokens receive HTTP 401. Unauthorized actions receive HTTP 403. The API accepts `Open`, `In Progress`, and `Resolved` as statuses. Titles and descriptions are limited to 160 and 5,000 characters.
 
-Employee edits accept the complete title and description. An employee edit or reopen returns HTTP 409 if the ticket's current status prevents the action.
+Employee edits accept the complete title and description. Editing a resolved ticket or attempting to reopen an active ticket returns HTTP 409.
 
 Ticket submissions and edits are saved before classification. A valid Plumber response updates the category, recommended team, model version, and any confidence score. The result applies to the title and description evaluated by the model. When classification is unavailable, a new ticket starts as `Unclassified` with General Support and an edited ticket retains its current routing. A technician's manual category selection takes precedence and clears the prior prediction metadata.
 
 Routing defaults are Network Support, Hardware Support, Application Support, and Identity & Access Support for Network, Hardware, Software, and Account Access respectively. Other and Unclassified route to General Support.
+
+## Ticket conversations and email
+
+From `backend/`, apply the latest revisions to your reviewed Supabase database. `0002_ticket_conversations` creates the assignment, message, and email queue tables. `0003_message_threads` adds private notes and a retry key to the existing messages. `0004_ticket_realtime` installs private Broadcast policies and triggers when the Supabase Realtime functions and RLS are present.
+
+```sh
+uv run --env-file .env alembic upgrade head
+uv run --env-file .env alembic current
+```
+
+Technicians claim tickets using **Assign to me** in the ticket details. The requester and assigned technician can exchange public replies. Assigned technicians can also write internal notes, including on assigned historical tickets awaiting a linked requester. Resolved conversations are readable. An authorized technician must reopen the ticket before either participant can add more messages. The retry key is scoped to the ticket and the authenticated sender.
+
+### Email notifications
+
+Set the following in `backend/.env` using your SMTP provider's connection settings, then restart FastAPI.
+
+```dotenv
+SMTP_HOST=smtp.example.com
+SMTP_PORT=587
+SMTP_SECURITY=starttls
+SMTP_FROM=helpdesk@example.com
+SMTP_USERNAME=helpdesk@example.com
+SMTP_PASSWORD=your-smtp-password
+```
+
+Use `ssl` for implicit TLS or `none` with a local mail catcher. Connection settings are in `.env.example`. The worker looks up the recipient's confirmed address in `auth.users` using the server database connection. It sends to the technician for employee replies and to the requester for technician replies. Each notification contains the ticket number, title, status, sender name, and message text.
+
+The backend saves a public reply and its notification in one transaction. Internal notes are stored privately without an email notification. With SMTP configured, the worker sends queued mail and retries delivery failures. Messages and their notifications can be queued before SMTP is configured.
+
+### Private Realtime
+
+1. Verify that migration `0004_ticket_realtime` installed its policies. In the Supabase SQL Editor, run the read-only check below. Plain PostgreSQL and projects that lack the Realtime functions use API polling.
+
+   ```sql
+   SELECT EXISTS (
+       SELECT 1 FROM pg_policies WHERE schemaname = 'realtime'
+       AND tablename = 'messages' AND policyname = 'helpdesk_ticket_receive'
+   ) AS ticket_realtime_ready;
+   ```
+
+2. In the Supabase dashboard, disable **Allow public access** under **Realtime → Settings**. Set `VITE_TICKET_REALTIME=true` in `frontend/.env` and restart Vite. [Supabase Realtime authorization](https://supabase.com/docs/guides/realtime/authorization)
+3. Use two browsers or profiles. Create a test ticket as an employee and claim it as a technician. Open both conversations, verify **Live updates**, exchange public replies, and write an internal note as the technician. Verify that the employee receives the public reply and that the note appears only in the technician's view. Resolve the ticket to check the read-only state, then reopen it as a technician.
+
+An existing database where `0004` skipped Realtime can install it after the Realtime objects are provisioned. On a reviewed target, downgrade only to `0003_message_threads`, then upgrade to `head` again. That rolls back the Realtime integration revision while retaining persisted conversations.
+
+For a reconnect test, disconnect one browser, send several replies from the other, then reconnect and check for all missed replies in order. With the frontend flag off, foreground polling runs every five seconds. See the [ticket conversation architecture](../docs/TICKET_CONVERSATIONS.md) for the authorization design and test coverage.
 
 ## Priority assignment
 

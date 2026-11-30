@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import TicketConversation from "../components/TicketConversation";
 import TicketMetadata from "../components/TicketMetadata";
 import { apiRequest } from "../services/api";
 import { CATEGORIES, PRIORITIES, STATUSES, useTickets } from "./useTickets";
@@ -184,10 +185,10 @@ export default function TechnicianDashboard() {
               </button>
               <button
                 type="button"
-                disabled={saving || selected.status === "Resolved"}
-                onClick={() => saveTicket({ status: "Resolved" })}
+                disabled={saving}
+                onClick={() => saveTicket({ status: selected.status === "Resolved" ? "Open" : "Resolved" })}
               >
-                Resolve ticket
+                {selected.status === "Resolved" ? "Reopen ticket" : "Resolve ticket"}
               </button>
             </div>
             {saveError && <p role="alert">Could not update ticket. {saveError}</p>}
@@ -196,6 +197,7 @@ export default function TechnicianDashboard() {
               {savedMessage && <p className="ticket-save-success">{savedMessage}</p>}
             </div>
             <TicketEditor key={selected.id} ticket={selected} saving={saving} onSave={saveTicket} />
+            <TicketConversation key={`conversation-${selected.id}`} ticketId={selected.id} ticketStatus={selected.status} />
           </section>
         )}
       </div>

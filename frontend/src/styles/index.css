@@ -179,6 +179,87 @@ button:disabled {
   margin-top: 20px;
 }
 
+.ticket-conversation {
+  border-top: 1px solid #dbe2ee;
+  margin-top: 24px;
+  padding-top: 16px;
+}
+
+.ticket-conversation h3 {
+  margin: 0;
+}
+
+.conversation-assignment,
+.message-heading time {
+  color: #475569;
+  font-size: .875rem;
+}
+
+.conversation-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 17rem;
+  margin: 16px 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.conversation-messages li {
+  max-width: 90%;
+  padding: 10px 12px;
+  background: #f1f5f9;
+  border-radius: 8px;
+  align-self: flex-start;
+}
+
+.conversation-messages .technician-message {
+  background: #dbeafe;
+}
+
+.conversation-messages .own-message {
+  align-self: flex-end;
+}
+
+.conversation-messages .internal-note {
+  border: 1px solid #f59e0b;
+  background: #fffbeb;
+}
+
+.message-note-label {
+  color: #78350f;
+  font-weight: bold;
+}
+
+.conversation-live {
+  margin-left: 12px;
+  color: #166534;
+}
+
+.conversation-messages .conversation-empty {
+  padding: 0;
+  background: transparent;
+}
+
+.message-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.conversation-messages p {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ticket-details .ticket-conversation form {
+  border: 0;
+  margin-top: 0;
+  padding-top: 0;
+}
+
 .technician-workspace {
   display: grid;
   gap: 20px;

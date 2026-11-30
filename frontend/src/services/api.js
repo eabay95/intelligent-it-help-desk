@@ -56,11 +56,13 @@ export async function apiRequest(endpoint, options = {}) {
     const body = await response.json().catch(() => null);
     const detail = body?.detail;
     const message = Array.isArray(detail) ? detail.map((error) => error.msg).join(" ") : detail;
-    throw new Error(
+    const requestError = new Error(
       typeof message === "string" ? message : response.status === 403
         ? "You do not have permission to access this help desk resource."
         : `Request failed (${response.status}).`,
     );
+    requestError.status = response.status;
+    throw requestError;
   }
   return response.status === 204 ? null : response.json();
 }

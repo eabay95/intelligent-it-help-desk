@@ -1,20 +1,22 @@
 import os
+import smtplib
 from contextlib import contextmanager
 from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 from sqlalchemy.schema import CreateSchema, DropSchema
 
 import main
 from app.api.auth import verified_user_id
 from app.database import get_db
+from app.models.conversation import TicketMessage, TicketMessageEmail
 from app.models.profile import Profile
 from app.models.ticket import Base, utc_now
-from app.services import classifier
+from app.services import classifier, message_email
 from app.services.routing import initial_priority
 
 TICKET = {"title": " VPN keeps dropping ", "description": "Connection drops every few minutes."}
@@ -22,8 +24,13 @@ VALID_PREDICTION = {"category": "Network", "confidence": 0.85, "model_version": 
 EMPLOYEE_ID = UUID("0e98bd2f-f7fe-4a4c-b7c0-84252c2477d0")
 OTHER_ID = UUID("b717e982-7336-4896-ad93-5d9866a9920e")
 TECHNICIAN_ID = UUID("93beb6ba-a431-4e8c-b036-724f14b8ddf5")
-PROFILES = {"employee": EMPLOYEE_ID, "other-employee": OTHER_ID, "technician": TECHNICIAN_ID}
+SECOND_TECHNICIAN_ID = UUID("ae57f683-c463-4b34-b2d3-4fd04627641e")
+PROFILES = {
+    "employee": EMPLOYEE_ID, "other-employee": OTHER_ID,
+    "technician": TECHNICIAN_ID, "technician-two": SECOND_TECHNICIAN_ID,
+}
 TECH = {"Authorization": "Bearer technician"}
+SECOND_TECH = {"Authorization": "Bearer technician-two"}
 OTHER = {"Authorization": "Bearer other-employee"}
 
 
@@ -45,12 +52,12 @@ def database(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     with Session(engine) as db:
         db.add_all(Profile(
-            id=user_id, full_name=f"Test {token}", role="technician" if token == "technician" else "employee",
+            id=user_id, full_name=f"Test {token}", role="technician" if token.startswith("technician") else "employee",
             created_at=utc_now(), updated_at=utc_now(),
         ) for token, user_id in PROFILES.items())
         db.commit()
     monkeypatch.setitem(main.api.dependency_overrides, get_db, get_test_db)
-    yield
+    yield engine
     if schema:
         with engine.begin() as connection:
             connection.execute(DropSchema(schema, cascade=True))
@@ -151,7 +158,7 @@ def test_ticket_updates_visible_to_employee(client, monkeypatch):
     assert employee_tickets[0]["status"] == "Resolved"
 
 
-def test_employee_can_edit_active_ticket_and_reopen_after_resolution(client, monkeypatch):
+def test_employee_can_edit_active_ticket_and_technician_can_reopen_after_resolution(client, monkeypatch):
     seen = mock_classifier(monkeypatch, VALID_PREDICTION)
     ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
     path = f"/tickets/{ticket['id']}"
@@ -159,7 +166,7 @@ def test_employee_can_edit_active_ticket_and_reopen_after_resolution(client, mon
     client.patch(path, headers=TECH, json={
         "status": "In Progress", "category": "Hardware", "priority": "High",
     }).raise_for_status()
-    assert client.post(f"{path}/reopen").status_code == 409
+    assert client.post(f"{path}/reopen", headers=TECH).status_code == 409
     updated = client.put(f"{path}/details", json=details).raise_for_status().json()
     assert updated["title"] == "VPN drops on calls"
     assert updated["description"] == "The problem also affects video calls."
@@ -174,13 +181,14 @@ def test_employee_can_edit_active_ticket_and_reopen_after_resolution(client, mon
 
     client.patch(path, headers=TECH, json={"status": "Resolved"}).raise_for_status()
     assert client.put(f"{path}/details", json=TICKET).status_code == 409
-    reopened = client.post(f"{path}/reopen").raise_for_status().json()
+    assert client.post(f"{path}/reopen").status_code == 403
+    reopened = client.post(f"{path}/reopen", headers=TECH).raise_for_status().json()
     assert reopened["id"] == ticket["id"]
     assert reopened["status"] == "Open"
     assert reopened["description"] == updated["description"]
     assert reopened["needs_priority_review"] is True
     assert client.get("/tickets", headers=TECH, params={"status": "Open"}).json() == [reopened]
-    assert client.post(f"{path}/reopen").status_code == 409
+    assert client.post(f"{path}/reopen", headers=TECH).status_code == 409
 
 
 def test_employee_ticket_changes_enforce_owner_and_editable_fields(client, monkeypatch):
@@ -192,7 +200,7 @@ def test_employee_ticket_changes_enforce_owner_and_editable_fields(client, monke
     client.patch(path, headers=TECH, json={"status": "Resolved"}).raise_for_status()
     for headers in (OTHER, TECH):
         assert client.put(f"{path}/details", headers=headers, json=TICKET).status_code == 403
-        assert client.post(f"{path}/reopen", headers=headers).status_code == 403
+    assert client.post(f"{path}/reopen", headers=OTHER).status_code == 403
     assert client.get(path).json()["status"] == "Resolved"
 
 
@@ -360,10 +368,13 @@ def test_persistence_across_fresh_api_lifespans(new_client, monkeypatch):
     mock_classifier(monkeypatch, VALID_PREDICTION)
     with new_client() as app:
         ticket = app.post("/tickets", json=TICKET).json()
+        app.put(f"/tickets/{ticket['id']}/assignment", headers=TECH).raise_for_status()
+        sent = app.post(f"/tickets/{ticket['id']}/messages", json={"message": "This still happens."}).raise_for_status().json()
         app.patch(f"/tickets/{ticket['id']}", headers=TECH, json={"status": "Resolved"}).raise_for_status()
     with new_client() as restarted_app:
         response = restarted_app.get(f"/tickets/{ticket['id']}")
         assert response.json()["status"] == "Resolved"
+        assert restarted_app.get(f"/tickets/{ticket['id']}/messages").json() == {"messages": [sent], "has_more": False}
 
 
 def test_model_does_not_replace_manual_classification(client, monkeypatch):
@@ -447,6 +458,8 @@ def test_unexpected_profile_error_preserves_cors_and_hides_details(monkeypatch):
 @pytest.mark.parametrize("method,path", [
     ("GET", "/auth/me"), ("GET", "/tickets"), ("POST", "/tickets"),
     ("GET", "/tickets/1"), ("PATCH", "/tickets/1"),
+    ("GET", "/tickets/1/messages"), ("POST", "/tickets/1/messages"),
+    ("GET", "/tickets/1/conversation"), ("PUT", "/tickets/1/assignment"),
 ])
 def test_missing_bearer_is_rejected(new_client, method, path):
     with new_client(token=None) as anonymous:
@@ -496,6 +509,144 @@ def test_live_classifier_with_authenticated_ticket(client, monkeypatch):
     assert 0 <= ticket["classification_confidence"] <= 1
     assert ticket["recommended_team"]
     assert client.get(f"/tickets/{ticket['id']}").json() == ticket
+
+def test_ticket_claim_and_conversation_keep_messages_between_participants(client, database, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    path = f"/tickets/{ticket['id']}"
+    employee_message = {"request_id": str(uuid4()), "message": " The VPN dropped during the handoff. "}
+    technician_message = {"message": "Can you send the time it happened?"}
+
+    waiting = client.get(f"{path}/conversation").raise_for_status().json()
+    assert waiting == {
+        "assigned_technician": None, "has_requester": True, "can_claim": False, "can_read": True,
+        "can_send": False, "can_note": False, "read_only": False, "realtime_topic": None,
+    }
+    assert client.get(f"{path}/conversation", headers=OTHER).status_code == 403
+    assert client.get(f"{path}/messages", headers=OTHER).status_code == 403
+    assert client.post(f"{path}/messages", json=employee_message).status_code == 409
+    assert client.put(f"{path}/assignment").status_code == 403
+    assert client.get(f"{path}/conversation", headers=TECH).json()["can_claim"] is True
+    claimed = client.put(f"{path}/assignment", headers=TECH).raise_for_status().json()
+    assert claimed["assigned_technician"] == "Test technician"
+    assert claimed["can_send"] is True
+    assert claimed["realtime_topic"] == f"helpdesk:ticket:{ticket['id']}:{TECHNICIAN_ID}"
+    assert client.put(f"{path}/assignment", headers=TECH).json() == claimed
+    assert client.put(f"{path}/assignment", headers=SECOND_TECH).status_code == 409
+    assert client.post(f"{path}/messages", headers=OTHER, json=employee_message).status_code == 403
+    assert client.post(f"{path}/messages", headers=SECOND_TECH, json=technician_message).status_code == 403
+    for invalid in ({"message": " "}, {"message": "a" * 5001}, {"message": "\0"},
+                    {"message": "fake sender", "sender_id": str(TECHNICIAN_ID)}, {"message": "fake ID", "id": str(uuid4())}):
+        assert client.post(f"{path}/messages", json=invalid).status_code == 422
+    assert client.post(f"{path}/messages", json={"message": "Private", "is_internal": True}).status_code == 403
+
+    sent = client.post(f"{path}/messages", json=employee_message).raise_for_status().json()
+    assert sent["message"] == employee_message["message"].strip()
+    assert sent["sent_by_you"] is True
+    assert sent["id"] != employee_message["request_id"]
+    assert client.post(f"{path}/messages", json=employee_message).json() == sent
+    assert client.post(f"{path}/messages", json={**employee_message, "message": "Different message"}).status_code == 409
+    internal = client.post(f"{path}/messages", headers=TECH, json={"message": "Check with IT.", "is_internal": True}).raise_for_status().json()
+    reply = client.post(f"{path}/messages", headers=TECH, json=technician_message).raise_for_status().json()
+    replies = client.get(f"{path}/messages", headers=TECH).raise_for_status().json()
+    assert [message["sent_by_you"] for message in replies["messages"]] == [False, True, True]
+    assert [message["is_internal"] for message in replies["messages"]] == [False, True, False]
+    owner_view = client.get(f"{path}/messages").raise_for_status().json()
+    assert [message["sent_by_you"] for message in owner_view["messages"]] == [True, False]
+    assert owner_view["messages"][1]["message"] == technician_message["message"]
+    assert client.get(f"{path}/messages", params={"before": internal["id"]}).status_code == 404
+    assert client.get(f"{path}/messages", params={"after": internal["id"]}).status_code == 404
+    other_tech_view = client.get(f"{path}/conversation", headers=SECOND_TECH).raise_for_status().json()
+    assert other_tech_view["can_send"] is False
+    assert other_tech_view["realtime_topic"] is None
+    assert client.get(f"{path}/messages", headers=SECOND_TECH).status_code == 403
+    with Session(database) as db:
+        recipients = {str(row.message_id): row.recipient_id for row in db.scalars(select(TicketMessageEmail))}
+    assert recipients == {sent["id"]: TECHNICIAN_ID, reply["id"]: EMPLOYEE_ID}
+
+    client.patch(path, headers=TECH, json={"status": "Resolved"}).raise_for_status()
+    assert client.get(f"{path}/conversation").json()["read_only"] is True
+    assert client.get(f"{path}/messages").json() == owner_view
+    assert client.post(f"{path}/messages", json={"message": "Will this send?"}).status_code == 409
+    assert client.post(f"{path}/messages", headers=TECH, json={"message": "Closed note", "is_internal": True}).status_code == 409
+    client.post(f"{path}/reopen", headers=TECH).raise_for_status()
+    assert client.post(f"{path}/messages", json={"message": "It dropped again."}).status_code == 201
+
+
+def test_message_cursor_pages_use_stable_timestamp_and_id_order(client, database, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    path = f"/tickets/{ticket['id']}"
+    client.put(f"{path}/assignment", headers=TECH).raise_for_status()
+    ids = []
+    for index in range(5):
+        result = client.post(f"{path}/messages", json={"message": f"Message {index}"}).raise_for_status().json()
+        ids.append(result["id"])
+    timestamp = utc_now()
+    with Session(database) as db, db.begin():
+        for message in db.scalars(select(TicketMessage).where(TicketMessage.ticket_id == ticket["id"])):
+            message.created_at = timestamp
+    ids.sort()
+    for query, expected, more in (
+        ({"limit": 2}, ids[3:], True),
+        ({"limit": 2, "before": ids[3]}, ids[1:3], True),
+        ({"limit": 2, "before": ids[1]}, ids[:1], False),
+        ({"limit": 2, "after": ids[0]}, ids[1:3], True),
+        ({"limit": 2, "after": ids[3]}, ids[4:], False),
+    ):
+        page = client.get(f"{path}/messages", params=query).raise_for_status().json()
+        assert [message["id"] for message in page["messages"]] == expected
+        assert page["has_more"] is more
+
+
+def test_message_email_retries_and_delivers_ticket_and_message_to_other_account(client, database, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    path = f"/tickets/{ticket['id']}"
+    client.put(f"{path}/assignment", headers=TECH).raise_for_status()
+    body = "The connection dropped at noon.\nIt is still intermittent."
+    sent_message = client.post(f"{path}/messages", json={"message": body}).raise_for_status().json()
+    message_id = UUID(sent_message["id"])
+    monkeypatch.setattr(message_email, "confirmed_email", lambda db, user_id: {
+        TECHNICIAN_ID: "technician@example.test", EMPLOYEE_ID: "employee@example.test",
+    }[user_id])
+    sent = []
+
+    class SmtpRelay:
+        def __init__(self, host, port, *, timeout):
+            assert (host, port, timeout) == ("localhost", 1025, 10)
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            pass
+
+        def send_message(self, email):
+            sent.append(email)
+            if len(sent) == 1:
+                raise smtplib.SMTPServerDisconnected("Simulated relay outage")
+
+    monkeypatch.setattr(message_email.smtplib, "SMTP", SmtpRelay)
+    settings = message_email.SmtpSettings("localhost", 1025, "helpdesk@example.test", "none")
+    assert message_email.deliver_one_email(database, settings) is True
+    assert message_email.deliver_one_email(database, settings) is False
+    with Session(database) as db, db.begin():
+        queued = db.get(TicketMessageEmail, message_id)
+        assert queued.sent_at is None
+        assert queued.attempts == 1
+        queued.next_attempt_at = utc_now()
+
+    assert message_email.deliver_one_email(database, settings) is True
+    assert message_email.deliver_one_email(database, settings) is False
+    assert sent[0]["Message-ID"] == sent[1]["Message-ID"]
+    assert sent[1]["To"] == "technician@example.test"
+    assert str(ticket["id"]) in sent[1]["Subject"]
+    for expected in (ticket["title"], "Status Open", "Test employee wrote", body):
+        assert expected in sent[1].get_content()
+    with Session(database) as db:
+        assert db.get(TicketMessageEmail, message_id).sent_at is not None
+
 
 def test_only_technicians_can_delete_tickets(client, monkeypatch):
     mock_classifier(monkeypatch, VALID_PREDICTION)

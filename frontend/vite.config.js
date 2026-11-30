@@ -8,7 +8,7 @@ export default defineConfig(({ mode }) => {
     throw new Error('VITE_SUPABASE_PUBLISHABLE_KEY must contain a Supabase publishable key.')
   }
   return {
-    envPrefix: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY', 'VITE_API_BASE_URL'],
+    envPrefix: ['VITE_SUPABASE_URL', 'VITE_SUPABASE_PUBLISHABLE_KEY', 'VITE_API_BASE_URL', 'VITE_TICKET_REALTIME'],
     server: { strictPort: true },
     plugins: [react()],
   }

@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -9,21 +10,33 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.auth import router as auth_router
+from app.api.conversations import router as conversations_router
 from app.api.tickets import router as tickets_router
+from app.database import engine
+from app.services.message_email import deliver_message_emails, smtp_settings
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings = smtp_settings()
+    stop = asyncio.Event()
+    delivery = asyncio.create_task(deliver_message_emails(engine, settings, stop)) if settings else None
     with httpx.Client(timeout=5.0) as client:
         app.state.auth_http = client
-        yield
+        try:
+            yield
+        finally:
+            if delivery:
+                stop.set()
+                await delivery
 
 
 api = FastAPI(title="Intelligent IT Help Desk API", version="0.1.0", lifespan=lifespan)
 api.include_router(auth_router)
 api.include_router(tickets_router)
+api.include_router(conversations_router)
 
 
 @api.exception_handler(SQLAlchemyError)

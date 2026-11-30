@@ -45,11 +45,17 @@ Open [http://localhost:5173/login](http://localhost:5173/login). In PowerShell, 
 1. Register or sign in as an employee. Submit a ticket from the **Employee Portal**, then sign out. For a priority review example, select **Organization** impact and **Blocked** urgency when submitting.
 2. On the same login page, sign in with a technician account. The app opens the **Technician Dashboard** at `/technician`.
 3. Find the ticket in the queue. Use **Needs priority review** to show open and in-progress High or Critical tickets. Open the ticket and choose **Mark in progress** or **Resolve ticket**. The employee can see the new status in their portal.
-4. Back in the **Employee Portal**, click a ticket title to view its details. Use **Edit ticket** to update the title and description of an active ticket. The classifier uses the latest details to update automatic category and team recommendations. If the issue persists after resolution, choose **Reopen ticket** to return the same ticket to the technician queue as Open.
+4. Back in the **Employee Portal**, click a ticket title to view its details. Use **Edit ticket** to update the title and description of an active ticket. The classifier uses the latest details to update automatic category and team recommendations. If the issue persists after resolution, a technician can choose **Reopen ticket** to restore messaging.
 
 To set up a technician account, register a separate account and confirm its email. A Supabase administrator can copy its UUID from **Authentication → Users** and run the role update in the **SQL Editor**. Sign out and back in after the update. [Grant technician access](backend/README.md#grant-technician-access)
 
 The backend estimates priority from ticket text and the reported impact and urgency. [Priority rules and evaluation](backend/README.md#priority-assignment)
+
+## Ticket chat and email
+
+Open a ticket as a technician and click **Assign to me** in **Conversation**. The ticket owner and assigned technician can then exchange replies. The technician can also write private **Internal notes**. Resolved tickets keep their history and accept new messages after a technician reopens them.
+
+Apply the latest database migrations for persistent chat. Private Supabase Realtime provides immediate updates when enabled, and the panel checks the API periodically during a disconnect. Each public reply queues an email to the other participant. [Chat, Realtime, and email setup](backend/README.md#ticket-conversations-and-email)
 
 ## Optional ticket classifier
 

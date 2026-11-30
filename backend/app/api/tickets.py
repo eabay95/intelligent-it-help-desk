@@ -16,8 +16,9 @@ TicketID = Annotated[int, Path(gt=0, le=2_147_483_647)]
 Employee = Annotated[Profile, Depends(require_employee)]
 
 
-def find_ticket(ticket_id: int, db: Session) -> Ticket:
-    ticket = db.scalar(select(Ticket).where(Ticket.id == ticket_id))
+def find_ticket(ticket_id: int, db: Session, *, for_update: bool = False) -> Ticket:
+    query = select(Ticket).where(Ticket.id == ticket_id)
+    ticket = db.scalar(query.with_for_update() if for_update else query)
     if ticket is None:
         raise HTTPException(404, "Ticket not found.")
     return ticket
@@ -124,13 +125,12 @@ def update_ticket_details(ticket_id: TicketID, payload: TicketDetails, db: DB, e
     return find_ticket(ticket_id, db)
 
 
-@router.post("/{ticket_id}/reopen", response_model=TicketRead)
-def reopen_ticket(ticket_id: TicketID, db: DB, employee: Employee):
+@router.post("/{ticket_id}/reopen", response_model=TicketRead, dependencies=[Depends(require_technician)])
+def reopen_ticket(ticket_id: TicketID, db: DB):
     ticket = find_ticket(ticket_id, db)
-    require_ticket_owner(ticket, employee)
     reopened_id = db.scalar(
         update(Ticket)
-        .where(Ticket.id == ticket_id, Ticket.requester_id == employee.id, Ticket.status == "Resolved")
+        .where(Ticket.id == ticket_id, Ticket.status == "Resolved")
         .values(status="Open")
         .returning(Ticket.id)
     )

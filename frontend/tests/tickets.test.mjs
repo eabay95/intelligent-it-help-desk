@@ -20,6 +20,10 @@ const example = {
   created_at: "2026-01-01T11:55:00Z",
   updated_at: "2026-01-01T12:00:00Z",
 };
+const unassignedConversation = {
+  assigned_technician: null, has_requester: true, can_claim: false, can_read: false,
+  can_send: false, can_note: false, read_only: false, realtime_topic: null,
+};
 
 let server;
 let root;
@@ -28,6 +32,8 @@ let EmployeePortal;
 let TechnicianDashboard;
 let App;
 let auth;
+let supabase;
+let channels;
 let apiRequest;
 let session;
 let onAuthChange;
@@ -43,6 +49,7 @@ before(async () => {
   process.env.VITE_SUPABASE_URL = "https://auth.example.test";
   process.env.VITE_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_testing_isolated_fixture";
   process.env.VITE_API_BASE_URL = "http://localhost:8000";
+  process.env.VITE_TICKET_REALTIME = "true";
   Object.assign(globalThis, {
     window: dom.window,
     document: dom.window.document,
@@ -62,7 +69,8 @@ before(async () => {
   ({ default: App } = await server.ssrLoadModule("/src/App.jsx"));
   const { getSupabase } = await server.ssrLoadModule("/src/services/supabase.js");
   ({ apiRequest } = await server.ssrLoadModule("/src/services/api.js"));
-  auth = getSupabase().auth;
+  supabase = getSupabase();
+  auth = supabase.auth;
 });
 
 beforeEach(() => {
@@ -80,6 +88,27 @@ beforeEach(() => {
   auth.signUp = async () => { throw new Error("Unexpected registration request"); };
   auth.resetPasswordForEmail = async () => { throw new Error("Unexpected password reset request"); };
   auth.updateUser = async () => { throw new Error("Unexpected password update"); };
+  channels = [];
+  supabase.realtime.setAuth = async () => {};
+  supabase.channel = (topic, options) => {
+    const channel = {
+      topic,
+      options,
+      on(type, filter, handler) {
+        assert.equal(type, "broadcast");
+        assert.equal(filter.event, "conversation_changed");
+        this.broadcast = handler;
+        return this;
+      },
+      subscribe(handler) {
+        this.status = handler;
+        return this;
+      },
+    };
+    channels.push(channel);
+    return channel;
+  };
+  supabase.removeChannel = async (channel) => { channel.removed = true; };
   useSession(employee);
 });
 
@@ -204,6 +233,7 @@ test("employee edits a ticket and sees its updated title and recommended team", 
   let ticket = example;
   let attempt = 0;
   globalThis.fetch = async (url, options) => {
+    if (url.endsWith("/conversation")) return response(unassignedConversation);
     if (options.method === "PUT") {
       assert.equal(new URL(url).pathname, "/tickets/42/details");
       const changes = JSON.parse(options.body);
@@ -247,6 +277,7 @@ test("technician filters tickets and saves status, category, and priority overri
     { ...example, id: 43, title: "Office network down", priority: "High" },
   ];
   globalThis.fetch = async (url, options) => {
+    if (url.endsWith("/conversation")) return response(unassignedConversation);
     if (options.method === "PATCH") {
       assert.equal(new URL(url).pathname, "/tickets/42");
       assert.deepEqual(JSON.parse(options.body), {
@@ -295,6 +326,7 @@ test("technicians can filter for flagged tickets and resolving a ticket clears t
   useSession(technician);
   let flagged = { ...example, id: 44, title: "Company-wide outage", priority: "Critical", needs_priority_review: true };
   globalThis.fetch = async (url, options) => {
+    if (url.endsWith("/conversation")) return response(unassignedConversation);
     if (options.method === "PATCH") {
       assert.equal(new URL(url).pathname, "/tickets/44");
       assert.deepEqual(JSON.parse(options.body), { status: "Resolved" });
@@ -327,6 +359,7 @@ test("quick status updates keep the ticket and routing draft intact on a failed 
   let ticket = example;
   let finishUpdate;
   globalThis.fetch = async (url, options) => {
+    if (url.endsWith("/conversation")) return response(unassignedConversation);
     if (options.method !== "PATCH") return response([ticket]);
     assert.equal(new URL(url).pathname, "/tickets/42");
     assert.deepEqual(JSON.parse(options.body), { status: "In Progress" });
@@ -513,31 +546,72 @@ test("requests password recovery and updates the password from an authenticated 
   assert.match(body.textContent, /Password updated/);
 });
 
-test("technicians resolve a ticket and its employee can reopen it across sessions", async () => {
+test("ticket participants exchange replies and technicians write notes, resolve, and reopen", async () => {
   useSession(null);
   let ticket;
+  let assigned = false;
+  let failedRequest;
+  const messages = [];
   auth.signInWithPassword = async ({ email }) => {
     useSession(email.startsWith("tech") ? technician : employee);
     return { data: { session } };
   };
   globalThis.fetch = async (url, options) => {
-    const path = new URL(url).pathname;
+    const parsed = new URL(url);
+    const path = parsed.pathname;
     const actor = options.headers.get("Authorization") === `Bearer ${technician.id}` ? technician : employee;
     if (path === "/auth/me") return response(actor);
+    if (path === "/tickets/42/assignment") {
+      assert.equal(actor, technician);
+      assert.equal(options.method, "PUT");
+      assigned = true;
+    }
+    if (path === "/tickets/42/messages") {
+      const visible = messages.filter((message) => actor === technician || !message.is_internal)
+        .map((message) => ({ ...message, sent_by_you: message.sender_role === actor.role }));
+      if (options.method !== "POST") {
+        const after = parsed.searchParams.get("after");
+        const start = after ? visible.findIndex((message) => message.id === after) + 1 : 0;
+        return response({ messages: visible.slice(start), has_more: false });
+      }
+      assert.equal(assigned, true);
+      const { request_id, message, is_internal } = JSON.parse(options.body);
+      assert.match(request_id, /^[\da-f-]{36}$/);
+      if (actor === employee && !failedRequest) {
+        failedRequest = request_id;
+        return response({ detail: "Could not save this message." }, 503);
+      }
+      if (actor === employee) assert.equal(request_id, failedRequest);
+      const saved = {
+        id: crypto.randomUUID(), message, is_internal, sender_role: actor.role, sender_name: actor.full_name,
+        created_at: `2026-01-01T12:00:0${messages.length}.000000Z`, sent_by_you: true,
+      };
+      messages.push(saved);
+      return response(saved, 201);
+    }
+    if (["/tickets/42/assignment", "/tickets/42/conversation"].includes(path)) {
+      const resolved = ticket.status === "Resolved";
+      return response({
+        ...unassignedConversation,
+        assigned_technician: assigned ? technician.full_name : null,
+        can_claim: !assigned && actor === technician,
+        can_read: assigned || actor === employee,
+        can_send: assigned && !resolved,
+        can_note: assigned && !resolved && actor === technician,
+        read_only: resolved,
+        realtime_topic: assigned ? `helpdesk:ticket:42:${actor.id}` : null,
+      });
+    }
     if (options.method === "POST") {
       assert.equal(actor, employee);
-      if (path === "/tickets/42/reopen") {
-        assert.equal(ticket.status, "Resolved");
-        ticket = { ...ticket, status: "Open", updated_at: new Date().toISOString() };
-        return response(ticket);
-      }
       ticket = example;
       return response(ticket, 201);
     }
     if (options.method === "PATCH") {
       assert.equal(actor, technician);
       const changes = JSON.parse(options.body);
-      assert.deepEqual(changes, { status: ticket.status === "Open" ? "In Progress" : "Resolved" });
+      const nextStatus = { Open: "In Progress", "In Progress": "Resolved", Resolved: "Open" }[ticket.status];
+      assert.deepEqual(changes, { status: nextStatus });
       ticket = { ...ticket, ...changes, updated_at: new Date().toISOString() };
       return response(ticket);
     }
@@ -558,30 +632,121 @@ test("technicians resolve a ticket and its employee can reopen it across session
   ticketForm.elements.description.value = example.description;
   await submit(ticketForm);
   assert.match(body.textContent, /Ticket #42 was submitted/);
+  await click(body.querySelector(".ticket-list button"));
+  assert.match(body.querySelector(".ticket-conversation").textContent, /Awaiting technician assignment/);
+  assert.equal(body.querySelector(".ticket-conversation form"), null);
+  await click(body.querySelector("dialog .section-heading button"));
   await click(body.querySelector("nav button"));
   await login("tech@example.test", "Technician Dashboard");
   assert.equal(window.location.pathname, "/technician");
   await click(body.querySelector(".ticket-link"));
-  const [inProgress, resolve] = body.querySelectorAll(".ticket-status-actions button");
+  const claim = body.querySelector(".ticket-conversation button");
+  assert.match(claim.textContent, /Assign to me/);
+  await click(claim);
+  assert.match(body.querySelector(".ticket-conversation").textContent, /Assigned technician: Test Technician/);
+  const technicianChat = body.querySelector(".ticket-conversation form");
+  technicianChat.elements.message.value = "Does the VPN drop when you switch rooms?";
+  await submit(technicianChat);
+  assert.equal(technicianChat.elements.message.value, "");
+  assert.match(body.querySelector(".own-message").textContent, /switch rooms/);
+  technicianChat.elements.visibility.value = "internal";
+  technicianChat.elements.message.value = "Check the access point logs.";
+  await submit(technicianChat);
+  assert.match(body.querySelector(".internal-note").textContent, /Internal note.*access point logs/);
+  const [inProgress] = body.querySelectorAll(".ticket-status-actions button");
   await click(inProgress);
   assert.match(body.textContent, /Ticket #42 was updated to In Progress/);
-  await click(resolve);
-  assert.match(body.textContent, /Ticket #42 was updated to Resolved/);
   await click(body.querySelector("nav button"));
   await login("employee@example.test", "Employee Portal");
-  assert.match(body.querySelector(".ticket-list").textContent, /Resolved/);
+  assert.match(body.querySelector(".ticket-list").textContent, /In Progress/);
   await click(body.querySelector(".ticket-list button"));
   const dialog = body.querySelector("dialog[open]");
-  const reopen = [...dialog.querySelectorAll("button")].find((button) => button.textContent.trim() === "Reopen ticket");
-  assert.doesNotMatch(dialog.textContent, /Edit ticket/);
-  await click(reopen);
-  assert.match(dialog.textContent, /Ticket #42 was reopened/);
-  assert.match(dialog.textContent, /Edit ticket/);
-  assert.match(body.querySelector(".ticket-list").textContent, /Open/);
+  assert.match(dialog.querySelector(".conversation-messages").textContent, /Test Technician.*switch rooms/);
+  assert.doesNotMatch(dialog.textContent, /access point logs/);
+  const employeeChat = dialog.querySelector(".ticket-conversation form");
+  assert.equal(employeeChat.elements.visibility, undefined);
+  employeeChat.elements.message.value = "Yes, it dropped when I moved to the conference room.";
+  await submit(employeeChat);
+  assert.match(dialog.querySelector('[role="alert"]').textContent, /Could not save this message/);
+  assert.match(employeeChat.elements.message.value, /conference room/);
+  await submit(employeeChat);
+  assert.match(dialog.querySelector(".own-message").textContent, /moved to the conference room/);
   await click(dialog.querySelector(".section-heading button"));
   await click(body.querySelector("nav button"));
   await login("tech@example.test", "Technician Dashboard");
-  assert.match(body.querySelector(".ticket-list").textContent, /#42.*Open/);
+  await click(body.querySelector(".ticket-link"));
+  assert.match(body.querySelector(".conversation-messages").textContent, /Test Employee.*conference room/);
+  const [, resolve] = body.querySelectorAll(".ticket-status-actions button");
+  await click(resolve);
+  assert.match(body.textContent, /Ticket #42 was updated to Resolved/);
+  assert.equal(body.querySelector(".ticket-conversation textarea").matches(":disabled"), true);
+  assert.match(resolve.textContent, /Reopen ticket/);
+  await click(resolve);
+  assert.match(body.textContent, /Ticket #42 was updated to Open/);
+  assert.equal(body.querySelector(".ticket-conversation textarea").matches(":disabled"), false);
+});
+
+test("private Realtime signals reconcile missed pages in order and remove the subscription on close", async () => {
+  let finishLoading;
+  let resolved = false;
+  const topic = `helpdesk:ticket:42:${employee.id}`;
+  const makeMessage = (index) => ({
+    id: `message-${index}`, message: `Reply ${index}`, is_internal: false, sent_by_you: false,
+    sender_role: "technician", sender_name: "Test Technician", created_at: `2026-01-01T12:00:0${index}.000000Z`,
+  });
+  const messages = [makeMessage(1), makeMessage(2)];
+  const requested = [];
+  const summary = () => ({
+    ...unassignedConversation, can_read: true, can_send: !resolved, read_only: resolved,
+    assigned_technician: "Test Technician", realtime_topic: topic,
+  });
+  globalThis.fetch = async (url) => {
+    const endpoint = new URL(url);
+    if (endpoint.pathname.endsWith("/conversation")) {
+      if (!finishLoading) return new Promise((resolve) => { finishLoading = () => resolve(response(summary())); });
+      return response(summary());
+    }
+    if (endpoint.pathname.endsWith("/messages")) {
+      requested.push(endpoint.search);
+      const after = endpoint.searchParams.get("after");
+      const before = endpoint.searchParams.get("before");
+      if (before) return response({ messages: messages.slice(0, 1), has_more: false });
+      if (!after) return response({ messages: messages.slice(-1), has_more: true });
+      const newer = messages.slice(messages.findIndex(({ id }) => id === after) + 1);
+      return response({ messages: newer.slice(0, 1), has_more: newer.length > 1 });
+    }
+    return response([example]);
+  };
+  await render(EmployeePortal);
+  await click(body.querySelector(".ticket-list button"));
+  const dialog = body.querySelector("dialog[open]");
+  assert.match(dialog.textContent, /Loading conversation/);
+  await act(() => finishLoading());
+  assert.equal(channels.length, 1);
+  const channel = channels[0];
+  assert.equal(channel.topic, topic);
+  assert.equal(channel.options.config.private, true);
+  await act(() => channel.status("SUBSCRIBED"));
+  assert.match(dialog.textContent, /Live updates/);
+  await click(dialog.querySelector(".ticket-conversation button.secondary-button"));
+  assert.deepEqual([...dialog.querySelectorAll(".conversation-messages p")].map((entry) => entry.textContent), ["Reply 1", "Reply 2"]);
+
+  await act(() => channel.status("CHANNEL_ERROR"));
+  assert.doesNotMatch(dialog.textContent, /Live updates/);
+  messages.push(makeMessage(3), makeMessage(4));
+  await act(() => channel.status("SUBSCRIBED"));
+  await act(() => { channel.broadcast(); channel.broadcast(); });
+  assert.deepEqual([...dialog.querySelectorAll(".conversation-messages p")].map((entry) => entry.textContent),
+    ["Reply 1", "Reply 2", "Reply 3", "Reply 4"]);
+  assert.ok(requested.includes("?after=message-3"));
+  assert.equal(channels.length, 1);
+
+  resolved = true;
+  await act(() => channel.broadcast());
+  assert.match(dialog.textContent, /read-only until a technician reopens/);
+  assert.equal(dialog.querySelector(".ticket-conversation textarea").matches(":disabled"), true);
+  await click(dialog.querySelector(".section-heading button"));
+  assert.equal(channel.removed, true);
 });
 
 test("API refreshes an expired token and preserves the session on a 403", async () => {

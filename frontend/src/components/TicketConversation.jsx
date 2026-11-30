@@ -1,0 +1,153 @@
+import { useEffect, useId, useRef, useState } from "react";
+import { apiRequest } from "../services/api";
+import { useTicketConversation } from "./useTicketConversation";
+
+const messageLimit = 5000;
+
+export default function TicketConversation({ ticketId, ticketStatus }) {
+  const headingId = useId();
+  const messageList = useRef(null);
+  const draft = useRef(null);
+  const lastTicketStatus = useRef(ticketStatus);
+  const { conversation, messages, loadError, hasOlder, loadOlder, refresh, addMessages, live } = useTicketConversation(ticketId);
+  const [actionError, setActionError] = useState("");
+  const [pending, setPending] = useState("");
+  const ticketPath = `/tickets/${ticketId}`;
+  const latestMessage = messages.at(-1)?.id;
+
+  useEffect(() => {
+    if (messageList.current) messageList.current.scrollTop = messageList.current.scrollHeight;
+  }, [latestMessage]);
+
+  useEffect(() => {
+    if (lastTicketStatus.current !== ticketStatus) {
+      lastTicketStatus.current = ticketStatus;
+      refresh();
+    }
+  }, [refresh, ticketStatus]);
+
+  async function perform(action, pendingMessage) {
+    setPending(pendingMessage);
+    setActionError("");
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      setActionError(error.message);
+      return false;
+    } finally {
+      setPending("");
+    }
+  }
+
+  async function send(event) {
+    event.preventDefault();
+    if (pending || conversation.read_only) return;
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const message = values.get("message").trim();
+    const isInternal = values.get("visibility") === "internal" || !conversation.can_send;
+    if (!message || message.length > messageLimit) {
+      setActionError("Enter a message of 1–5,000 characters.");
+      return;
+    }
+    if (draft.current?.message !== message || draft.current?.is_internal !== isInternal) {
+      draft.current = { request_id: crypto.randomUUID(), message, is_internal: isInternal };
+    }
+    const sent = await perform(async () => {
+      const saved = await apiRequest(`${ticketPath}/messages`, { method: "POST", body: JSON.stringify(draft.current) });
+      addMessages([saved]);
+      refresh();
+    }, "Sending message…");
+    if (sent) {
+      form.reset();
+      draft.current = null;
+    } else {
+      refresh();
+    }
+  }
+
+  return (
+    <section className="ticket-conversation" aria-labelledby={headingId}>
+      <div className="section-heading">
+        <h3 id={headingId}>Conversation</h3>
+        {conversation?.can_claim && (
+          <button
+            type="button"
+            className="secondary-button"
+            disabled={Boolean(pending)}
+            onClick={() => perform(async () => {
+              try {
+                await apiRequest(`${ticketPath}/assignment`, { method: "PUT" });
+              } finally {
+                refresh();
+              }
+            }, "Assigning ticket…")}
+          >
+            Assign to me
+          </button>
+        )}
+      </div>
+      {!conversation && !loadError && <p role="status">Loading conversation…</p>}
+      {loadError && <p role="alert">Could not load the conversation. {loadError}</p>}
+      {conversation && (
+        <>
+          <p className="conversation-assignment">
+            {conversation.assigned_technician ? `Assigned technician: ${conversation.assigned_technician}` : "Awaiting technician assignment"}
+            {live && <span className="conversation-live">Live updates</span>}
+          </p>
+          {conversation.can_read && (
+            <>
+              {hasOlder && (
+                <button type="button" className="secondary-button" disabled={Boolean(pending)}
+                  onClick={() => perform(loadOlder, "Loading older messages…")}>
+                  Load older messages
+                </button>
+              )}
+              <ul className="conversation-messages" role="log" aria-label="Ticket messages" ref={messageList}>
+                {messages.map((message) => (
+                  <li key={message.id} className={`${message.sender_role}-message${message.sent_by_you ? " own-message" : ""}${message.is_internal ? " internal-note" : ""}`}>
+                    <div className="message-heading">
+                      <strong>{message.sent_by_you ? "You" : message.sender_name}</strong>
+                      {message.is_internal && <span className="message-note-label">Internal note</span>}
+                      <time dateTime={message.created_at}>{new Date(message.created_at).toLocaleString()}</time>
+                    </div>
+                    <p>{message.message}</p>
+                  </li>
+                ))}
+                {messages.length === 0 && <li className="conversation-empty">No messages yet.</li>}
+              </ul>
+            </>
+          )}
+          {conversation.read_only && <p>This conversation is read-only until a technician reopens the ticket.</p>}
+          {(conversation.can_send || conversation.can_note || (conversation.read_only && conversation.can_read && conversation.assigned_technician)) && (
+              <form onSubmit={send}>
+                <fieldset disabled={Boolean(pending) || conversation.read_only}>
+                  {conversation.can_note && conversation.can_send && (
+                    <label>Message type
+                      <select name="visibility">
+                        <option value="public">Public reply</option>
+                        <option value="internal">Internal note</option>
+                      </select>
+                    </label>
+                  )}
+                  {conversation.can_note && !conversation.can_send && <p className="message-note-label">Internal note</p>}
+                  <label>Message<textarea name="message" required maxLength={messageLimit} rows={3} /></label>
+                  <button>Send message</button>
+                </fieldset>
+              </form>
+          )}
+          {!conversation.read_only && !conversation.can_send && !conversation.can_note && (
+            <p>{!conversation.has_requester
+              ? "This ticket has no requester account for replies."
+              : conversation.assigned_technician
+                ? "The requester and assigned technician can read and reply here."
+                : "You can send messages when a technician claims this ticket."}</p>
+          )}
+        </>
+      )}
+      {actionError && <p role="alert">{actionError}</p>}
+      {pending && <p role="status">{pending}</p>}
+    </section>
+  );
+}

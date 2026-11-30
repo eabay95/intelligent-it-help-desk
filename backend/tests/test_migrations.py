@@ -10,10 +10,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.orm import Session
 
 import app.database
 import main
-from app.services import classifier
+from app.services import classifier, message_email
 
 ADMIN_URL = os.getenv("TEST_MIGRATION_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not ADMIN_URL, reason="Requires disposable PostgreSQL with CREATEDB")
@@ -31,7 +32,11 @@ def migration_database(monkeypatch):
     try:
         with engine.begin() as db:
             db.exec_driver_sql("CREATE SCHEMA auth")
-            db.exec_driver_sql("CREATE TABLE auth.users (id uuid PRIMARY KEY, raw_user_meta_data jsonb)")
+            db.exec_driver_sql("""
+                CREATE TABLE auth.users (
+                    id uuid PRIMARY KEY, raw_user_meta_data jsonb, email text, email_confirmed_at timestamptz
+                )
+            """)
             db.exec_driver_sql("""
                 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
                 $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$
@@ -48,17 +53,17 @@ def migration_database(monkeypatch):
         admin.dispose()
 
 
-def apply_migration():
+def apply_migration(revision="head"):
     config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
-    command.upgrade(config, "head")
-    command.upgrade(config, "head")
+    command.upgrade(config, revision)
+    command.upgrade(config, revision)
 
 
 def seed_user(db, user_id):
     db.execute(text("""
-        INSERT INTO auth.users (id, raw_user_meta_data)
-        VALUES (:id, '{"full_name": "Test User", "role": "technician"}'::jsonb)
-    """), {"id": user_id})
+        INSERT INTO auth.users (id, raw_user_meta_data, email, email_confirmed_at)
+        VALUES (:id, '{"full_name": "Test User", "role": "technician"}'::jsonb, :email, now())
+    """), {"id": user_id, "email": f"{user_id}@example.test"})
 
 
 def seed_ticket(db, owner):
@@ -107,6 +112,10 @@ def test_fresh_migration_enforces_rls_and_safe_role_provisioning(migration_datab
     with pytest.raises(DBAPIError, match="permission denied"), migration_database.begin() as db:
         authenticate(db, tech)
         db.execute(text("SELECT version_num FROM helpdesk_alembic_version"))
+    for table in ("ticket_assignments", "ticket_messages", "ticket_message_emails"):
+        with pytest.raises(DBAPIError, match="permission denied"), migration_database.begin() as db:
+            authenticate(db, tech)
+            db.execute(text(f"SELECT * FROM {table}"))
     with pytest.raises(DBAPIError, match="fk_tickets_requester"), migration_database.begin() as db:
         seed_ticket(db, uuid4())
 
@@ -186,3 +195,93 @@ def test_authenticated_ticket_api_on_migrated_database(migration_database, monke
         ).raise_for_status()
         assert response.json()["status"] == "Resolved"
         assert client.get("/tickets", headers=employee_headers).json()[0]["status"] == "Resolved"
+        path = f"/tickets/{created['id']}"
+        client.put(f"{path}/assignment", headers=technician_headers).raise_for_status()
+        client.post(f"{path}/reopen", headers=technician_headers).raise_for_status()
+        for headers, body in ((employee_headers, "Does this include the payroll folder?"),
+                              (technician_headers, "Yes, I will check the folder permissions.")):
+            client.post(f"{path}/messages", headers=headers, json={"message": body}).raise_for_status()
+        conversation = client.get(f"{path}/messages", headers=employee_headers).raise_for_status().json()
+        assert [message["sent_by_you"] for message in conversation["messages"]] == [True, False]
+
+    delivered = []
+
+    def capture_email(settings, to, ticket, message, sender):
+        delivered.append((to, message.body))
+
+    monkeypatch.setattr(message_email, "send_email", capture_email)
+    settings = message_email.SmtpSettings("localhost", 1025, "helpdesk@example.test", "none")
+    assert message_email.deliver_one_email(migration_database, settings) is True
+    assert message_email.deliver_one_email(migration_database, settings) is True
+    assert message_email.deliver_one_email(migration_database, settings) is False
+    assert set(delivered) == {
+        (f"{technician}@example.test", "Does this include the payroll folder?"),
+        (f"{employee}@example.test", "Yes, I will check the folder permissions."),
+    }
+
+
+def test_realtime_broadcast_rls_and_internal_note_isolation(migration_database):
+    apply_migration("0002_ticket_conversations")
+    employee, other, tech, former = (uuid4() for _ in range(4))
+    old_message = uuid4()
+    with migration_database.begin() as db:
+        for user in (employee, other, tech, former):
+            seed_user(db, user)
+        db.execute(text("UPDATE profiles SET role = 'technician' WHERE id IN (:tech, :former)"), {"tech": tech, "former": former})
+        ticket_id = seed_ticket(db, employee)
+        db.execute(text("INSERT INTO ticket_assignments VALUES (:ticket, :tech)"), {"ticket": ticket_id, "tech": tech})
+        db.execute(text("INSERT INTO ticket_messages (id, ticket_id, sender_id, body, created_at) VALUES (:id, :ticket, :sender, 'Existing message', now())"),
+                   {"id": old_message, "ticket": ticket_id, "sender": employee})
+        db.exec_driver_sql("CREATE SCHEMA realtime")
+        db.exec_driver_sql("""
+            CREATE TABLE realtime.messages (topic text, extension text, event text, payload jsonb, private boolean)
+        """)
+        db.exec_driver_sql("ALTER TABLE realtime.messages ENABLE ROW LEVEL SECURITY")
+        db.exec_driver_sql("GRANT USAGE ON SCHEMA realtime TO authenticated, anon")
+        db.exec_driver_sql("GRANT SELECT, INSERT ON realtime.messages TO authenticated, anon")
+        db.exec_driver_sql("CREATE POLICY existing_read ON realtime.messages FOR SELECT USING (true)")
+        db.exec_driver_sql("CREATE POLICY existing_write ON realtime.messages FOR INSERT WITH CHECK (true)")
+        db.exec_driver_sql("""
+            CREATE FUNCTION realtime.topic() RETURNS text LANGUAGE sql STABLE
+            AS $$ SELECT current_setting('realtime.topic', true) $$
+        """)
+        db.exec_driver_sql("""
+            CREATE FUNCTION realtime.send(jsonb, text, text, boolean) RETURNS void LANGUAGE sql
+            AS $$ INSERT INTO realtime.messages VALUES ($3, 'broadcast', $2, $1, $4) $$
+        """)
+    apply_migration()
+    employee_topic = f"helpdesk:ticket:{ticket_id}:{employee}"
+    tech_topic = f"helpdesk:ticket:{ticket_id}:{tech}"
+    other_topic = f"helpdesk:ticket:{ticket_id}:{other}"
+    formerly_assigned_topic = f"helpdesk:ticket:{ticket_id}:{former}"
+    with migration_database.begin() as db:
+        historical = db.execute(text("SELECT body, is_internal FROM ticket_messages WHERE id = :id"), {"id": old_message}).one()
+        assert historical == ("Existing message", False)
+        for internal in (False, True):
+            db.execute(text("""
+                INSERT INTO ticket_messages (id, ticket_id, sender_id, body, is_internal, created_at)
+                VALUES (:id, :ticket, :sender, 'Message contents', :internal, now())
+            """), {"id": uuid4(), "ticket": ticket_id, "sender": tech, "internal": internal})
+        messages = db.execute(text("SELECT topic, event, payload, private FROM realtime.messages ORDER BY topic")).all()
+        assert [row.topic for row in messages].count(employee_topic) == 1
+        assert [row.topic for row in messages].count(tech_topic) == 2
+        assert all(row.event == "conversation_changed" and row.payload == {} and row.private for row in messages)
+        for topic in (other_topic, formerly_assigned_topic, "unrelated:topic"):
+            db.execute(text("INSERT INTO realtime.messages VALUES (:topic, 'broadcast', 'probe', '{}', true)"), {"topic": topic})
+
+    for viewer, topic, expected in ((employee, employee_topic, 1), (tech, tech_topic, 2),
+                                    (employee, tech_topic, 0), (other, employee_topic, 0),
+                                    (other, other_topic, 0), (former, formerly_assigned_topic, 0),
+                                    (employee, "unrelated:topic", 1)):
+        with migration_database.begin() as db:
+            authenticate(db, viewer)
+            db.execute(text("SELECT set_config('realtime.topic', :topic, true)"), {"topic": topic})
+            assert db.execute(text("SELECT count(*) FROM realtime.messages WHERE topic = :topic"), {"topic": topic}).scalar_one() == expected
+    with migration_database.begin() as db:
+        db.exec_driver_sql("SET LOCAL ROLE anon")
+        db.execute(text("SELECT set_config('realtime.topic', :topic, true)"), {"topic": employee_topic})
+        assert db.execute(text("SELECT count(*) FROM realtime.messages")).scalar_one() == 0
+    with pytest.raises(DBAPIError, match="row-level security"), migration_database.begin() as db:
+        authenticate(db, employee)
+        db.execute(text("SELECT set_config('realtime.topic', :topic, true)"), {"topic": employee_topic})
+        db.execute(text("INSERT INTO realtime.messages VALUES (:topic, 'broadcast', 'forged', '{}', true)"), {"topic": employee_topic})

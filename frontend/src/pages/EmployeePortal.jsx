@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import TicketConversation from "../components/TicketConversation";
 import TicketMetadata from "../components/TicketMetadata";
 import { apiRequest } from "../services/api";
 import { useTickets } from "./useTickets";
@@ -50,17 +51,16 @@ function EmployeeTicketDialog({ ticket, onClose, onUpdated }) {
     if (notice && !pending) closeRef.current?.focus();
   }, [notice, pending]);
 
-  async function updateTicket(action, options) {
-    const reopening = action === "reopen";
-    setPending(reopening ? "Reopening ticket…" : "Saving changes…");
+  async function updateTicket(details) {
+    setPending("Saving changes…");
     setError("");
     setNotice("");
     try {
-      const updated = await apiRequest(`/tickets/${ticket.id}/${action}`, options);
+      const updated = await apiRequest(`/tickets/${ticket.id}/details`, { method: "PUT", body: JSON.stringify(details) });
       onUpdated(updated);
       setEditing(false);
-      const message = reopening ? `Ticket #${ticket.id} was reopened.` : `Ticket #${ticket.id} was updated.`;
-      const teamChanged = !reopening && updated.recommended_team !== ticket.recommended_team;
+      const message = `Ticket #${ticket.id} was updated.`;
+      const teamChanged = updated.recommended_team !== ticket.recommended_team;
       setNotice(teamChanged ? `${message} Recommended team is now ${updated.recommended_team}.` : message);
     } catch (error) {
       setError(error.message);
@@ -77,7 +77,7 @@ function EmployeeTicketDialog({ ticket, onClose, onUpdated }) {
       setError(ticketTextError);
       return;
     }
-    updateTicket("details", { method: "PUT", body: JSON.stringify(details) });
+    updateTicket(details);
   }
 
   return (
@@ -126,11 +126,7 @@ function EmployeeTicketDialog({ ticket, onClose, onUpdated }) {
         <>
           <h3>Description</h3>
           <p className="ticket-description">{ticket.description}</p>
-          {resolved ? (
-            <button type="button" disabled={Boolean(pending)} onClick={() => updateTicket("reopen", { method: "POST" })}>
-              Reopen ticket
-            </button>
-          ) : (
+          {!resolved && (
             <button type="button" disabled={Boolean(pending)} onClick={() => {
               setEditing(true);
               setNotice("");
@@ -142,6 +138,7 @@ function EmployeeTicketDialog({ ticket, onClose, onUpdated }) {
       )}
       {error && <p role="alert">{error}</p>}
       <div role="status">{(pending || notice) && <p>{pending || notice}</p>}</div>
+      <TicketConversation ticketId={ticket.id} ticketStatus={ticket.status} />
     </dialog>
   );
 }
