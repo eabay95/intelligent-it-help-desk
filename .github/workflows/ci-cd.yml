@@ -1,0 +1,185 @@
+name: Help Desk CI/CD
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run lint
+      - run: npm run build
+        env:
+          VITE_SUPABASE_URL: https://kfqoqkseyqezhzjshmmw.supabase.co
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_TkP0LQ8-Z18Zi4eSp9fUrw_CqEg577j
+          VITE_API_BASE_URL: /api
+
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: postgres.kfqoqkseyqezhzjshmmw
+          POSTGRES_PASSWORD: test-only
+          POSTGRES_DB: %40Ww04112004_1234
+        ports:
+          - 5432/tcp
+        options: --health-cmd="pg_isready -U helpdesk -d helpdesk" --health-interval=5s --health-timeout=3s --health-retries=10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          python-version: '3.14'
+      - run: uv sync --locked
+      - name: Create test roles and run backend and migration tests
+        env:
+          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://helpdesk:test-only@127.0.0.1:${{ job.services.postgres.ports['5432'] }}/helpdesk
+          PGPORT: ${{ job.services.postgres.ports['5432'] }}
+        run: |
+          uv run --locked python - <<'PY'
+          import psycopg
+
+          with psycopg.connect(host="127.0.0.1", user="helpdesk", password="test-only", dbname="helpdesk") as db:
+              db.execute("CREATE ROLE anon NOLOGIN")
+              db.execute("CREATE ROLE authenticated NOLOGIN")
+          PY
+          uv run --locked pytest -q
+
+  classifier:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ml-r
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: r-lib/actions/setup-r@f9a764fea8d5c63df6ef9a5c7795bf7deb5d7e05 # v2
+        with:
+          r-version: '4.5.3'
+          use-public-rspm: true
+      - name: Install classifier dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libcurl4-openssl-dev libicu-dev libsodium-dev libssl-dev
+          Rscript -e 'install.packages(c("Matrix", "stringi", "plumber", "LiblineaR", "curl"))'
+      - name: Build the baseline fixture and test R predictions
+        run: |
+          Rscript -e '
+            source("model.R")
+            source("dataset.R")
+            fetch_dataset("data")
+            train <- read_split("data", "train")
+            saveRDS(fit_model(tokenize(train$text), train$category, 1), "models/ticket-classifier.rds")
+          '
+          Rscript test.R
+      - name: Test the Plumber API
+        env:
+          TEST_MODEL_VERSION: tfidf-nb-v1
+        run: |
+          Rscript run.R > "$RUNNER_TEMP/plumber.log" 2>&1 &
+          plumber_pid=$!
+          trap 'kill "$plumber_pid" 2>/dev/null || true' EXIT
+          if ! curl -fsS --max-time 3 --retry 10 --retry-delay 1 --retry-connrefused http://127.0.0.1:8001/health ||
+             ! Rscript test-api.R; then
+            cat "$RUNNER_TEMP/plumber.log"
+            exit 1
+          fi
+
+  terraform:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: '1.13.5'
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive infra
+      - name: Validate both Terraform configurations
+        run: |
+          for config_dir in infra infra/ci-cd; do
+            terraform -chdir="$config_dir" init -backend=false -lockfile=readonly -input=false
+            terraform -chdir="$config_dir" validate
+          done
+          bash -n infra/ci-cd/deploy.sh
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.HELPDESK_AWS_ROLE_ARN != '' && vars.HELPDESK_INSTANCE_ID != '' && vars.HELPDESK_AWS_REGION != ''
+    needs: [frontend, backend, classifier, terraform]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      id-token: write
+    concurrency:
+      group: helpdesk-ec2-deployment
+      cancel-in-progress: false
+    env:
+      AWS_REGION: ${{ vars.HELPDESK_AWS_REGION }}
+      INSTANCE_ID: ${{ vars.HELPDESK_INSTANCE_ID }}
+    steps:
+      - uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6
+        with:
+          role-to-assume: ${{ vars.HELPDESK_AWS_ROLE_ARN }}
+          aws-region: ${{ vars.HELPDESK_AWS_REGION }}
+      - name: Deploy the tested commit and wait for its smoke checks
+        run: |
+          parameters=$(jq -cn --arg commit "$GITHUB_SHA" '{Commit: [$commit]}')
+          command_id=$(aws ssm send-command \
+            --document-name Helpdesk-DeployMain \
+            --document-version '$LATEST' \
+            --instance-ids "$INSTANCE_ID" \
+            --parameters "$parameters" \
+            --timeout-seconds 180 \
+            --query 'Command.CommandId' --output text)
+          echo "SSM command: $command_id"
+          for attempt in {1..120}; do
+            status=$(aws ssm get-command-invocation \
+              --command-id "$command_id" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>&1) || {
+              if [[ $status == *InvocationDoesNotExist* ]]; then
+                sleep 10
+                continue
+              fi
+              printf '%s\n' "$status" >&2
+              exit 1
+            }
+            case "$status" in
+              Success) exit 0 ;;
+              Pending|InProgress|Delayed) sleep 10 ;;
+              *) echo "::error::SSM deployment returned $status. Inspect command $command_id in AWS."; exit 1 ;;
+            esac
+          done
+          echo "::error::Timed out waiting for SSM command $command_id."
+          exit 1

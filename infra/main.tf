@@ -97,7 +97,7 @@ resource "aws_iam_instance_profile" "demo" {
 }
 
 resource "aws_instance" "demo" {
-  ami                         = data.aws_ssm_parameter.al2023.value
+  ami                         = "ami-01e4a7224fcbfe81f"
   instance_type               = "t3.small"
   subnet_id                   = aws_subnet.demo.id
   associate_public_ip_address = true
