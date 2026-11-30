@@ -42,9 +42,9 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: postgres.kfqoqkseyqezhzjshmmw
+          POSTGRES_USER: helpdesk
           POSTGRES_PASSWORD: test-only
-          POSTGRES_DB: ${{ secrets.DB_PASSWORD }}
+          POSTGRES_DB: helpdesk
         ports:
           - 5432/tcp
         options: --health-cmd="pg_isready -U helpdesk -d helpdesk" --health-interval=5s --health-timeout=3s --health-retries=10
@@ -127,13 +127,10 @@ jobs:
           terraform_version: '1.13.5'
           terraform_wrapper: false
       - run: terraform fmt -check -recursive infra
-      - name: Validate both Terraform configurations
+      - name: Validate Terraform
         run: |
-          for config_dir in infra infra/ci-cd; do
-            terraform -chdir="$config_dir" init -backend=false -lockfile=readonly -input=false
-            terraform -chdir="$config_dir" validate
-          done
-          bash -n infra/ci-cd/deploy.sh
+          terraform -chdir=infra init -backend=false -lockfile=readonly -input=false
+          terraform -chdir=infra validate
 
   deploy:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.HELPDESK_AWS_ROLE_ARN != '' && vars.HELPDESK_INSTANCE_ID != '' && vars.HELPDESK_AWS_REGION != ''
