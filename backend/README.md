@@ -116,9 +116,10 @@ SMTP_SECURITY=starttls
 SMTP_FROM=helpdesk@example.com
 SMTP_USERNAME=helpdesk@example.com
 SMTP_PASSWORD=your-smtp-password
+APP_URL=http://localhost:5173
 ```
 
-Use `ssl` for implicit TLS or `none` with a local mail catcher. Connection settings are in `.env.example`. The worker looks up the recipient's confirmed address in `auth.users` using the server database connection. It sends to the technician for employee replies and to the requester for technician replies. Each notification contains the ticket number, title, status, sender name, and message text.
+Use `ssl` for implicit TLS or `none` with a local mail catcher. Connection settings are in `.env.example`. The worker looks up the recipient's confirmed address in `auth.users` using the server database connection. It sends to the technician for employee replies and to the requester for technician replies. Each notification contains the ticket number, title, status, sender name, sender role, and conversation link. Message contents are omitted for privacy.
 
 The backend saves a public reply and its notification in one transaction. Internal notes are stored privately without an email notification. With SMTP configured, the worker sends queued mail and retries delivery failures. Messages and their notifications can be queued before SMTP is configured.
 

@@ -642,8 +642,15 @@ def test_message_email_retries_and_delivers_ticket_and_message_to_other_account(
     assert sent[0]["Message-ID"] == sent[1]["Message-ID"]
     assert sent[1]["To"] == "technician@example.test"
     assert str(ticket["id"]) in sent[1]["Subject"]
-    for expected in (ticket["title"], "Status Open", "Test employee wrote", body):
+    for expected in (
+        ticket["title"],
+        "Status: Open",
+        "Sender: Test employee",
+        "Sender role: Employee",
+    ):
         assert expected in sent[1].get_content()
+
+    assert body not in sent[1].get_content()
     with Session(database) as db:
         assert db.get(TicketMessageEmail, message_id).sent_at is not None
 

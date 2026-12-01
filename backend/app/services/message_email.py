@@ -3,6 +3,7 @@ import logging
 import os
 import smtplib
 import ssl
+from urllib.parse import urljoin
 from dataclasses import dataclass
 from datetime import timedelta
 from email.headerregistry import Address
@@ -71,11 +72,33 @@ def send_email(settings: SmtpSettings, to: str, ticket: Ticket, message: TicketM
     email["To"] = Address(addr_spec=to)
     email["Subject"] = f"New message on Help Desk ticket #{ticket.id}"
     email["Message-ID"] = f"<helpdesk-ticket-message-{message.id}@{email['From'].addresses[0].domain}>"
+    app_url = os.getenv("APP_URL", "").strip().rstrip("/")
+    conversation_url = (
+        urljoin(f"{app_url}/", f"tickets/{ticket.id}")
+        if app_url
+        else ""
+    )
+
+    sender_role = (
+        "Employee"
+        if message.sender_id == ticket.requester_id
+        else "Technician"
+    )
+
+    link_line = (
+        f"Open the ticket conversation: {conversation_url}\n"
+        if conversation_url
+        else "Open the Help Desk to view the conversation.\n"
+    )
+
     email.set_content(
-        f"Ticket #{ticket.id} · {ticket.title}\n"
-        f"Status {ticket.status}\n\n"
-        f"{sender} wrote:\n{message.body}\n\n"
-        "Open the Help Desk and reply in the ticket conversation.\n"
+        f"A new public message was received on Help Desk ticket #{ticket.id}.\n"
+        f"Title: {ticket.title}\n"
+        f"Status: {ticket.status}\n"
+        f"Sender: {sender}\n"
+        f"Sender role: {sender_role}\n\n"
+        f"{link_line}\n"
+        "Message contents are intentionally omitted from email for privacy.\n"
     )
     context = ssl.create_default_context()
     connection = (smtplib.SMTP_SSL(settings.host, settings.port, timeout=10, context=context)
