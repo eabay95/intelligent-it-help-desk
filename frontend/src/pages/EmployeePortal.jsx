@@ -1,3 +1,4 @@
+import TicketListStatus from "../components/TicketListStatus";
 import { useEffect, useRef, useState } from "react";
 import TicketConversation from "../components/TicketConversation";
 import TicketMetadata from "../components/TicketMetadata";
@@ -212,6 +213,7 @@ export default function EmployeePortal() {
             <button>{submitting ? "Submitting…" : "Submit ticket"}</button>
           </fieldset>
         </form>
+        {submitting && <p role="status">Submitting ticket…</p>}
         {submitError && <p role="alert">{submitError}</p>}
         {ticketId !== null && <p role="status">Ticket #{ticketId} was submitted.</p>}
       </section>
@@ -221,7 +223,7 @@ export default function EmployeePortal() {
           <h2>Your tickets</h2>
           <button type="button" onClick={() => refresh()} disabled={loading}>Refresh tickets</button>
         </div>
-        {loading && <p role="status">Loading tickets…</p>}
+        <TicketListStatus loading={loading} hasTickets={tickets.length > 0} />
         {error && <p role="alert">Could not load tickets. {error}</p>}
         {!loading && !error && tickets.length === 0 && <p>No tickets submitted yet.</p>}
         <ul className="ticket-list">

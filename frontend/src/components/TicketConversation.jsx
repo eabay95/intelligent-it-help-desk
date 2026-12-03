@@ -3,15 +3,17 @@ import { apiRequest } from "../services/api";
 import { useTicketConversation } from "./useTicketConversation";
 
 const messageLimit = 5000;
+const sendingMessage = "Sending message…";
 
 export default function TicketConversation({ ticketId, ticketStatus }) {
   const headingId = useId();
   const messageList = useRef(null);
   const draft = useRef(null);
   const lastTicketStatus = useRef(ticketStatus);
-  const { conversation, messages, loadError, hasOlder, loadOlder, refresh, addMessages, live } = useTicketConversation(ticketId);
+  const { conversation, messages, loadError, hasOlder, loadOlder, refresh, addMessages, catchingUp, live } = useTicketConversation(ticketId);
   const [actionError, setActionError] = useState("");
   const [pending, setPending] = useState("");
+  const sending = pending === sendingMessage;
   const ticketPath = `/tickets/${ticketId}`;
   const latestMessage = messages.at(-1)?.id;
 
@@ -58,7 +60,7 @@ export default function TicketConversation({ ticketId, ticketStatus }) {
       const saved = await apiRequest(`${ticketPath}/messages`, { method: "POST", body: JSON.stringify(draft.current) });
       addMessages([saved]);
       refresh();
-    }, "Sending message…");
+    }, sendingMessage);
     if (sent) {
       form.reset();
       draft.current = null;
@@ -122,7 +124,7 @@ export default function TicketConversation({ ticketId, ticketStatus }) {
           {conversation.read_only && <p>This conversation is read-only until a technician reopens the ticket.</p>}
           {(conversation.can_send || conversation.can_note || (conversation.read_only && conversation.can_read && conversation.assigned_technician)) && (
               <form onSubmit={send}>
-                <fieldset disabled={Boolean(pending) || conversation.read_only}>
+                <fieldset disabled={sending || conversation.read_only}>
                   {conversation.can_note && conversation.can_send && (
                     <label>Message type
                       <select name="visibility">
@@ -133,7 +135,7 @@ export default function TicketConversation({ ticketId, ticketStatus }) {
                   )}
                   {conversation.can_note && !conversation.can_send && <p className="message-note-label">Internal note</p>}
                   <label>Message<textarea name="message" required maxLength={messageLimit} rows={3} /></label>
-                  <button>Send message</button>
+                  <button disabled={Boolean(pending)}>{sending ? "Sending…" : "Send message"}</button>
                 </fieldset>
               </form>
           )}
@@ -147,7 +149,8 @@ export default function TicketConversation({ ticketId, ticketStatus }) {
         </>
       )}
       {actionError && <p role="alert">{actionError}</p>}
-      {pending && <p role="status">{pending}</p>}
+      <div role="status">{pending && <p>{pending}</p>}</div>
+      <div role="status">{catchingUp && <p>Catching up on messages…</p>}</div>
     </section>
   );
 }

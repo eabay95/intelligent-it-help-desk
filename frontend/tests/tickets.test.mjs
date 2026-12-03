@@ -173,6 +173,7 @@ test("employee form rejects whitespace and keeps required fields and length limi
 
 test("employee submits a ticket and sees its ID and classification in the ticket list", async () => {
   let tickets = [];
+  let completeSubmission;
   globalThis.fetch = async (url, options) => {
     const endpoint = new URL(url);
     assert.equal(endpoint.pathname, "/tickets");
@@ -181,7 +182,9 @@ test("employee submits a ticket and sees its ID and classification in the ticket
         title: example.title, description: example.description, impact: null, urgency: null,
       });
       tickets = [example];
-      return response(example, 201);
+      return new Promise((resolve) => {
+        completeSubmission = resolve;
+      });
     }
     assert.equal(endpoint.searchParams.has("requester_id"), false);
     assert.equal(options.headers.get("Authorization"), `Bearer ${employee.id}`);
@@ -192,6 +195,13 @@ test("employee submits a ticket and sees its ID and classification in the ticket
   form.elements.title.value = `  ${example.title}  `;
   form.elements.description.value = example.description;
   await submit(form);
+  assert.match(body.querySelector('[role="status"]').textContent, /Submitting ticket/);
+  assert.equal(form.querySelector("fieldset").disabled, true);
+
+  await act(() => completeSubmission(response(example, 201)));
+
+  assert.doesNotMatch(body.textContent, /Submitting ticket/);
+  assert.equal(form.querySelector("fieldset").disabled, false);
   assert.match(body.textContent, /Ticket #42 was submitted/);
   const ticket = body.querySelector(".ticket-list li");
   for (const value of [example.title, "Open", "Network", "Medium", "Network Support"]) {
@@ -212,6 +222,19 @@ test("ticket loading and API errors are visible, with refresh available", async 
   await click(body.querySelector(".section-heading button"));
   assert.equal(body.querySelector('[role="alert"]'), null);
   assert.match(body.querySelector(".ticket-list").textContent, /VPN keeps dropping/);
+  globalThis.fetch = () => new Promise((resolve) => { complete = resolve; });
+  const refreshButton = body.querySelector(".section-heading button");
+  await click(refreshButton);
+
+  assert.match(body.querySelector('[role="status"]').textContent, /Refreshing tickets/);
+  assert.match(body.querySelector(".ticket-list").textContent, /VPN keeps dropping/);
+  assert.equal(refreshButton.disabled, true);
+
+  await act(() => complete(response([])));
+
+  assert.doesNotMatch(body.textContent, /Refreshing tickets/);
+  assert.match(body.textContent, /No tickets submitted yet/);
+  assert.equal(refreshButton.disabled, false);
 });
 
 test("an unsuccessful submission displays the API error and preserves the draft", async () => {

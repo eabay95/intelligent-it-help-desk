@@ -1,3 +1,4 @@
+import TicketListStatus from "../components/TicketListStatus";
 import { useEffect, useRef, useState } from "react";
 import TicketConversation from "../components/TicketConversation";
 import TicketMetadata from "../components/TicketMetadata";
@@ -137,7 +138,7 @@ export default function TechnicianDashboard() {
               Clear filters
             </button>
           </div>
-          {loading && <p role="status">Loading tickets…</p>}
+          <TicketListStatus loading={loading} hasTickets={tickets.length > 0} />
           {error && <p role="alert">Could not load tickets. {error}</p>}
           {!loading && !error && visibleTickets.length === 0 && (
             <p>{tickets.length > 0 ? "No matching tickets." : "No tickets submitted yet."}</p>

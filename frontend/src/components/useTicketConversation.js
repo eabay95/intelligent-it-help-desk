@@ -20,6 +20,7 @@ export function useTicketConversation(ticketId) {
   const [hasOlder, setHasOlder] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [live, setLive] = useState(false);
+  const [catchingUp, setCatchingUp] = useState(false);
   const connected = useRef(false);
   const runner = useRef(null);
   const scope = useRef(null);
@@ -37,6 +38,7 @@ export function useTicketConversation(ticketId) {
     let loading = false;
     let queued = false;
     let lastSync = 0;
+    let catchUpTimer;
 
     async function readMessages() {
       let more;
@@ -52,8 +54,11 @@ export function useTicketConversation(ticketId) {
       } while (more);
     }
 
-    async function sync() {
+    async function sync({ afterReconnect = false } = {}) {
       if (controller.signal.aborted) return;
+      if (afterReconnect && catchUpTimer === undefined) {
+        catchUpTimer = window.setTimeout(() => setCatchingUp(true), 200);
+      }
       if (loading) {
         queued = true;
         return;
@@ -88,6 +93,9 @@ export function useTicketConversation(ticketId) {
         }
       } finally {
         loading = false;
+        window.clearTimeout(catchUpTimer);
+        catchUpTimer = undefined;
+        if (!controller.signal.aborted) setCatchingUp(false);
       }
     }
 
@@ -103,6 +111,8 @@ export function useTicketConversation(ticketId) {
     document.addEventListener("visibilitychange", onVisibility);
     return () => {
       controller.abort();
+      window.clearTimeout(catchUpTimer);
+      setCatchingUp(false);
       runner.current = null;
       window.clearInterval(timer);
       window.removeEventListener("online", sync);
@@ -117,6 +127,7 @@ export function useTicketConversation(ticketId) {
     let disposed = false;
     let retry;
     let channel;
+    let hasSubscribed = false;
 
     function retrySubscription() {
       if (!retry && !disposed) retry = window.setTimeout(subscribe, pollInterval);
@@ -136,9 +147,12 @@ export function useTicketConversation(ticketId) {
         channel = subscription;
         subscription.on("broadcast", { event: "conversation_changed" }, refresh).subscribe((status) => {
           if (disposed || channel !== subscription) return;
+          const wasConnected = connected.current;
           connected.current = status === "SUBSCRIBED";
+          const afterReconnect = hasSubscribed && !wasConnected && connected.current;
+          hasSubscribed ||= connected.current;
           setLive(connected.current);
-          refresh();
+          runner.current?.({ afterReconnect });
           if (status === "CLOSED") retrySubscription();
         });
       } catch {
@@ -166,5 +180,5 @@ export function useTicketConversation(ticketId) {
     }
   }
 
-  return { conversation, messages, loadError, hasOlder, loadOlder, refresh, addMessages, live: Boolean(topic && live) };
+  return { conversation, messages, loadError, hasOlder, loadOlder, refresh, addMessages, catchingUp, live: Boolean(topic && live) };
 }
