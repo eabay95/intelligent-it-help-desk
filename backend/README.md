@@ -204,3 +204,20 @@ CREATE ROLE authenticated NOLOGIN;
 ```
 
 Migration tests simulate Supabase's Auth schema in disposable databases. Set `TEST_ML_SERVICE_URL` to a running local Plumber instance with a trained model for the live classifier test. Use test-only database connections.
+
+## End-to-end workflow and model evaluation
+
+The end-to-end ticket workflow is covered by automated tests:
+
+1. An employee creates a ticket.
+2. The classifier returns a category and confidence.
+3. The backend assigns the recommended support team.
+4. A technician claims the ticket.
+5. The employee and technician exchange messages.
+6. The technician resolves and can reopen the ticket.
+
+The active `tfidf-nb-v1` model achieved 71.99% accuracy and 0.6704 macro F1 on the published test split. On the synthetic routing scenarios, it correctly classified 7 of 20 scenarios.
+
+The R classifier API tests run in CI when the trained model artifact and R dependencies are available. Local end-to-end tests use a mocked classifier so backend workflow tests remain deterministic.
+
+The model predicts ticket category only. Priority is calculated by backend impact and urgency rules. The current evaluation is not an independent production benchmark, and VPN, Wi-Fi, DNS, and identity-related tickets remain difficult for the model.
