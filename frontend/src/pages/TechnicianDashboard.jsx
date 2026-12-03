@@ -56,6 +56,28 @@ export default function TechnicianDashboard() {
     fields.every(({ key }) => !filters[key] || filters[key] === ticket[key])
   ));
   const selected = tickets.find((ticket) => ticket.id === selectedId);
+  const [analytics, setAnalytics] = useState(null);
+  const [analyticsError, setAnalyticsError] = useState("");
+
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+
+  useEffect(() => {
+    const params = new URLSearchParams();
+
+    if (dateFrom) params.set("date_from", dateFrom);
+    if (dateTo) params.set("date_to", dateTo);
+
+    const query = params.toString();
+    const endpoint = query ? `/analytics?${query}` : "/analytics";
+
+    apiRequest(endpoint)
+      .then((data) => {
+        setAnalytics(data);
+        setAnalyticsError("");
+      })
+      .catch((error) => setAnalyticsError(error.message));
+  }, [dateFrom, dateTo]);
 
   useEffect(() => {
     if (selectedId !== null) detailHeading.current?.focus();
@@ -102,6 +124,118 @@ export default function TechnicianDashboard() {
   return (
     <main className="page technician-dashboard">
       <h1>Technician Dashboard</h1>
+      {analyticsError && <p role="alert">{analyticsError}</p>}
+
+      {analytics && (
+        <section className="panel analytics-summary" aria-labelledby="analytics-heading">
+          <h2 id="analytics-heading">Support analytics</h2>
+          <div className="analytics-filters">
+            <label>
+              From
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(event) => setDateFrom(event.target.value)}
+              />
+            </label>
+
+            <label>
+              To
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(event) => setDateTo(event.target.value)}
+              />
+            </label>
+
+          </div>
+          <div className="analytics-cards">
+            <div>
+              <strong>{analytics.total}</strong>
+              <span>Total tickets</span>
+            </div>
+
+            <div>
+              <strong>{analytics.status_counts.Resolved || 0}</strong>
+              <span>Resolved</span>
+            </div>
+
+            <div>
+              <strong>{analytics.status_counts["In Progress"] || 0}</strong>
+              <span>In progress</span>
+            </div>
+
+            <div>
+              <strong>
+                {analytics.average_resolution_hours == null
+                  ? "—"
+                  : `${analytics.average_resolution_hours} h`}
+              </strong>
+              <span>Avg. resolution time</span>
+            </div>
+          </div>
+
+          <div className="analytics-breakdowns">
+            <section>
+              <h3>Tickets by category</h3>
+              <ul>
+                {Object.entries(analytics.category_counts).map(([category, count]) => (
+                  <li key={category}>
+                    <span>{category}</span>
+                    <strong>{count}</strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section>
+              <h3>Tickets by priority</h3>
+              <ul>
+                {Object.entries(analytics.priority_counts).map(([priority, count]) => (
+                  <li key={priority}>
+                    <span>{priority}</span>
+                    <strong>{count}</strong>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          </div>
+
+          <section className="analytics-volume">
+            <h3>Ticket volume over time</h3>
+
+            {analytics.volume_over_time.length === 0 ? (
+              <p>No tickets in this date range.</p>
+            ) : (
+              <ul>
+                {analytics.volume_over_time.map((item) => (
+                  <li key={item.date}>
+                    <span>{item.date}</span>
+                    <strong>{item.tickets} tickets</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="technician-workloads">
+            <h3>Technician workload</h3>
+
+            {analytics.technician_workloads.length === 0 ? (
+              <p>No assigned tickets yet.</p>
+            ) : (
+              <ul>
+                {analytics.technician_workloads.map((item) => (
+                  <li key={item.technician}>
+                    <span>{item.technician}</span>
+                    <strong>{item.tickets} tickets</strong>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        </section>
+      )}
       <div className={selected ? "technician-workspace has-ticket-details" : "technician-workspace"}>
         <section className="panel" aria-labelledby="ticket-queue-heading">
           <div className="section-heading">

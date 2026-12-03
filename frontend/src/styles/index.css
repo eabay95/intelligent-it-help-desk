@@ -399,3 +399,87 @@ button:disabled {
     padding: 0 12px;
   }
 }
+
+.analytics-summary {
+  margin-bottom: 20px;
+}
+
+.analytics-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: end;
+  margin: 16px 0 20px;
+}
+
+.analytics-filters label {
+  min-width: 150px;
+}
+
+.analytics-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.analytics-cards > div {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border: 1px solid #dbe2ee;
+  border-radius: 8px;
+  padding: 16px;
+  background: #f8fafc;
+}
+
+.analytics-cards strong {
+  color: #1e40af;
+  font-size: 1.6rem;
+}
+
+.analytics-cards span,
+.analytics-breakdowns span,
+.technician-workloads span {
+  color: #475569;
+}
+
+.analytics-breakdowns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 24px;
+  margin-top: 24px;
+}
+
+.analytics-breakdowns ul,
+.technician-workloads ul {
+  padding: 0;
+  list-style: none;
+}
+
+.analytics-breakdowns li,
+.technician-workloads li {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid #dbe2ee;
+  padding: 8px 0;
+}
+
+.technician-workloads {
+  margin-top: 24px;
+}
+
+.analytics-volume {
+  margin-top: 24px;
+}
+
+.analytics-volume ul {
+  padding: 0;
+  list-style: none;
+}
+
+.analytics-volume li {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid #dbe2ee;
+  padding: 8px 0;
+}

@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.api.auth import CurrentProfile, DB, require_employee, require_technician
 from app.api.schemas import Category, Priority, Status, TicketCreate, TicketDetails, TicketRead, TicketUpdate
 from app.models.profile import Profile
-from app.models.ticket import Ticket
+from app.models.ticket import Ticket, utc_now
 from app.services.classifier import classify_ticket
 from app.services.routing import TEAMS, initial_priority
 
@@ -131,7 +131,7 @@ def reopen_ticket(ticket_id: TicketID, db: DB):
     reopened_id = db.scalar(
         update(Ticket)
         .where(Ticket.id == ticket_id, Ticket.status == "Resolved")
-        .values(status="Open")
+        .values(status="Open", resolved_at=None)
         .returning(Ticket.id)
     )
     if reopened_id is None:
@@ -146,6 +146,10 @@ def reopen_ticket(ticket_id: TicketID, db: DB):
 )
 def update_ticket(ticket_id: TicketID, payload: TicketUpdate, db: DB):
     ticket = find_ticket(ticket_id, db)
+    if payload.status == "Resolved" and ticket.status != "Resolved":
+        ticket.resolved_at = utc_now()
+    elif payload.status is not None and payload.status != "Resolved":
+        ticket.resolved_at = None
     for field, value in payload.model_dump(exclude_unset=True).items():
         setattr(ticket, field, value)
     if payload.category is not None:

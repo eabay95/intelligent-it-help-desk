@@ -15,6 +15,7 @@ from app.api.tickets import router as tickets_router
 from app.database import engine
 from app.services.message_email import deliver_message_emails, smtp_settings
 from app.api.attachments import router as attachments_router
+from app.api.analytics import router as analytics_router
 
 logger = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ api.include_router(auth_router)
 api.include_router(tickets_router)
 api.include_router(conversations_router)
 api.include_router(attachments_router)
+api.include_router(analytics_router)
 
 
 @api.exception_handler(SQLAlchemyError)

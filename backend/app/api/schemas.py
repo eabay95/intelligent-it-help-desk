@@ -63,6 +63,7 @@ class TicketRead(BaseModel):
     classification_model_version: str | None
     created_at: datetime
     updated_at: datetime
+    resolved_at: datetime | None
 
     @computed_field
     @property
