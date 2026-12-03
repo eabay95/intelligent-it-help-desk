@@ -72,3 +72,27 @@ function(req, res) {
   }
   predict_ticket(ticket_model, body[["title"]], body[["description"]])
 }
+
+#* Rank troubleshooting steps for a ticket
+#* @post /recommend
+#* @parser helpdesk_json
+function(req, res) {
+  body <- req$body
+  valid_text <- function(x, limit) {
+    is.character(x) && length(x) == 1L && !is.na(x) &&
+      nzchar(trimws(x)) && nchar(x) <= limit
+  }
+
+  if (!is.list(body) ||
+      !valid_text(body$title, 160L) ||
+      !valid_text(body$description, 5000L) ||
+      !is.list(body$steps) || !is.null(names(body$steps)) ||
+      length(body$steps) < 1L || length(body$steps) > 50L ||
+      !all(vapply(body$steps, valid_text, logical(1), limit = 2000L))) {
+    res$status <- 400L
+    return(list(error = "Provide a title, description, and 1 to 50 guide steps."))
+  }
+
+  ranked <- rank_steps(body$title, body$description, unlist(body$steps))
+  list(step_numbers = as.list(ranked))
+}

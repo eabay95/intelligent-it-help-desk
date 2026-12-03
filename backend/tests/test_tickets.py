@@ -778,3 +778,46 @@ def test_feedback_summary_tracks_correct_model_reviews(client, monkeypatch):
     assert summary["reviewed_count"] == 1
     assert summary["correct_predictions"] == 1
     assert summary["accuracy"] == 1.0
+
+
+def test_troubleshooting_article_is_technician_only(client, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+    created = client.post("/tickets", json=TICKET)
+    assert created.status_code == 201
+    path = f"/tickets/{created.json()['id']}/troubleshooting"
+
+    assert client.get(path).status_code == 403
+
+    result = client.get(path, headers=TECH)
+    assert result.status_code == 200
+    article = result.json()["article"]
+    assert article["source_id"] == "vpn-connection"
+    assert article["source_title"] == "VPN connection troubleshooting"
+    assert article["guidance"].strip()
+
+
+def test_technician_can_save_and_change_troubleshooting_decision(client, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+
+    def rank_first_step(title, description, guidance):
+        return [next(line[3:] for line in guidance.splitlines() if line.startswith("1. "))]
+
+    monkeypatch.setattr("app.api.tickets.recommend_steps", rank_first_step)
+
+    created = client.post("/tickets", json=TICKET)
+    assert created.status_code == 201
+    path = f"/tickets/{created.json()['id']}/troubleshooting"
+
+    initial = client.get(path, headers=TECH).json()
+    step = initial["suggestions"][0]
+    review = initial["reviews"][step]
+    assert review["accepted"] is None
+    decision_path = f"{path}/{review['id']}"
+
+    assert client.put(decision_path, json={"accepted": True}).status_code == 403
+
+    for accepted in (True, False):
+        saved = client.put(decision_path, headers=TECH, json={"accepted": accepted})
+        assert saved.status_code == 200
+        reopened = client.get(path, headers=TECH).json()
+        assert reopened["reviews"][step] == {"id": review["id"], "accepted": accepted}

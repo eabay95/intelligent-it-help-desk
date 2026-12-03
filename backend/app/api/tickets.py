@@ -3,12 +3,17 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from sqlalchemy import select, update, delete
 from sqlalchemy.orm import Session
+from hashlib import sha256
+
+from fastapi import Body
+from app.models.conversation import TroubleshootingDecision
 
 from app.api.auth import CurrentProfile, DB, require_employee, require_technician
 from app.api.schemas import Category, Priority, Status, TicketCreate, TicketDetails, TicketRead, TicketUpdate
 from app.models.profile import Profile
 from app.models.ticket import Ticket, utc_now
 from app.services.classifier import classify_ticket
+from app.services.troubleshooting import find_troubleshooting_article, recommend_steps
 from app.services.routing import TEAMS, initial_priority
 from app.models.conversation import ClassificationFeedback
 
@@ -198,3 +203,70 @@ def delete_ticket(ticket_id: TicketID, db: DB) -> Response:
         raise HTTPException(404, "Ticket not found.")
     db.commit()
     return Response(status_code=204)
+
+@router.get(
+    "/{ticket_id}/troubleshooting",
+    dependencies=[Depends(require_technician)],
+)
+def get_ticket_troubleshooting(ticket_id: TicketID, db: DB):
+    ticket = find_ticket(ticket_id, db)
+    article = find_troubleshooting_article(ticket.title, ticket.description, ticket.category)
+    suggestions = []
+    reviews = {}
+
+    if article:
+        suggestions = recommend_steps(ticket.title, ticket.description, article["guidance"])
+    if suggestions:
+        saved = db.scalars(
+            select(TroubleshootingDecision).where(TroubleshootingDecision.ticket_id == ticket.id)
+        ).all()
+        decisions = {row.suggestion_id: row.accepted for row in saved}
+        for step in suggestions:
+            key = suggestion_id_for(article["source_id"], step)
+            reviews[step] = {"id": key, "accepted": decisions.get(key)}
+
+    return {"article": article, "suggestions": suggestions, "reviews": reviews}
+
+def suggestion_id_for(source_id: str, step: str) -> str:
+    return sha256(f"{source_id}\n{step}".encode("utf-8")).hexdigest()
+
+
+@router.put("/{ticket_id}/troubleshooting/{suggestion_id}")
+def save_troubleshooting_decision(
+    ticket_id: TicketID,
+    suggestion_id: str,
+    db: DB,
+    technician: Annotated[Profile, Depends(require_technician)],
+    accepted: Annotated[bool, Body(embed=True, strict=True)],
+):
+    ticket = find_ticket(ticket_id, db, for_update=True)
+    article = find_troubleshooting_article(
+        ticket.title, ticket.description, ticket.category
+    )
+
+    valid_ids = set()
+    if article:
+        for line in article["guidance"].splitlines():
+            number, separator, step = line.partition(". ")
+            if separator and number.isdigit():
+                valid_ids.add(suggestion_id_for(article["source_id"], step))
+
+    if suggestion_id not in valid_ids:
+        raise HTTPException(404, "Suggestion not found for this ticket.")
+
+    decision = db.get(TroubleshootingDecision, (ticket.id, suggestion_id))
+    if decision is None:
+        decision = TroubleshootingDecision(
+            ticket_id=ticket.id,
+            suggestion_id=suggestion_id,
+            accepted=accepted,
+            technician_id=technician.id,
+        )
+        db.add(decision)
+    else:
+        decision.accepted = accepted
+        decision.technician_id = technician.id
+
+    db.commit()
+    return {"suggestion_id": suggestion_id, "accepted": accepted}
+

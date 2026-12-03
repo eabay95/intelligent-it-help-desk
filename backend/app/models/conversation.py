@@ -104,3 +104,19 @@ class ClassificationFeedback(Base):
     exported_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
     )
+
+class TroubleshootingDecision(Base):
+    __tablename__ = "troubleshooting_decisions"
+
+    ticket_id: Mapped[int] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"), primary_key=True
+    )
+    suggestion_id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    accepted: Mapped[bool] = mapped_column(nullable=False)
+    technician_id: Mapped[UUID] = mapped_column(
+        ForeignKey("profiles.id", ondelete="RESTRICT")
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, onupdate=utc_now
+    )
+    
