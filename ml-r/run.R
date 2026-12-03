@@ -1,5 +1,6 @@
 library(plumber)
 source("model.R")
+source("recommend.R")
 
 model_path <- Sys.getenv("MODEL_PATH", "models/ticket-classifier.rds")
 ticket_model <- tryCatch(load_model(model_path), error = function(error) {

@@ -1,6 +1,7 @@
 import TicketListStatus from "../components/TicketListStatus";
 import { useEffect, useRef, useState } from "react";
 import TicketConversation from "../components/TicketConversation";
+import TicketTroubleshooting from "../components/TicketTroubleshooting";
 import TicketMetadata from "../components/TicketMetadata";
 import { apiRequest } from "../services/api";
 import { CATEGORIES, PRIORITIES, STATUSES, useTickets } from "./useTickets";
@@ -366,6 +367,7 @@ export default function TechnicianDashboard() {
               {savedMessage && <p className="ticket-save-success">{savedMessage}</p>}
             </div>
             <TicketEditor key={selected.id} ticket={selected} saving={saving} onSave={saveTicket} />
+            <TicketTroubleshooting key={`guide-${selected.id}`} ticketId={selected.id} />
             <TicketConversation key={`conversation-${selected.id}`} ticketId={selected.id} ticketStatus={selected.status} />
           </section>
         )}
