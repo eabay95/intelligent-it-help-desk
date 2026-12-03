@@ -10,6 +10,7 @@ from app.models.profile import Profile
 from app.models.ticket import Ticket, utc_now
 from app.services.classifier import classify_ticket
 from app.services.routing import TEAMS, initial_priority
+from app.models.conversation import ClassificationFeedback
 
 router = APIRouter(prefix="/tickets", tags=["tickets"])
 TicketID = Annotated[int, Path(gt=0, le=2_147_483_647)]
@@ -144,8 +145,28 @@ def reopen_ticket(ticket_id: TicketID, db: DB):
 @router.patch(
     "/{ticket_id}", response_model=TicketRead, dependencies=[Depends(require_technician)]
 )
-def update_ticket(ticket_id: TicketID, payload: TicketUpdate, db: DB):
+def update_ticket(
+    ticket_id: TicketID,
+    payload: TicketUpdate,
+    db: DB,
+    technician: Annotated[Profile, Depends(require_technician)],
+):
     ticket = find_ticket(ticket_id, db)
+    if (
+        payload.category is not None
+        and payload.category != ticket.category
+        and ticket.classification_source == "model"
+    ):
+        db.add(
+            ClassificationFeedback(
+                ticket_id=ticket.id,
+                original_category=ticket.category,
+                corrected_category=payload.category,
+                original_model_version=ticket.classification_model_version,
+                original_confidence=ticket.classification_confidence,
+                reviewer_id=technician.id,
+            )
+        )
     if payload.status == "Resolved" and ticket.status != "Resolved":
         ticket.resolved_at = utc_now()
     elif payload.status is not None and payload.status != "Resolved":

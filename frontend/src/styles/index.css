@@ -404,6 +404,10 @@ button:disabled {
   margin-bottom: 20px;
 }
 
+.feedback-summary {
+  margin-bottom: 20px;
+}
+
 .analytics-filters {
   display: flex;
   flex-wrap: wrap;

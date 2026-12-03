@@ -221,3 +221,19 @@ The active `tfidf-nb-v1` model achieved 71.99% accuracy and 0.6704 macro F1 on t
 The R classifier API tests run in CI when the trained model artifact and R dependencies are available. Local end-to-end tests use a mocked classifier so backend workflow tests remain deterministic.
 
 The model predicts ticket category only. Priority is calculated by backend impact and urgency rules. The current evaluation is not an independent production benchmark, and VPN, Wi-Fi, DNS, and identity-related tickets remain difficult for the model.
+
+## Classification feedback
+
+Technicians can correct a model classification through `PATCH /tickets/{ticket_id}`. When the category changes, the API preserves the original category, model version, confidence, reviewer identity, and review timestamp in the `classification_feedback` table. The deployed model is not changed by a correction.
+
+The feedback endpoints are restricted to technicians:
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| `GET` | `/feedback` | List classification feedback records |
+| `GET` | `/feedback/summary` | Return reviewed accuracy and correction counts |
+| `POST` | `/feedback/tickets/{ticket_id}/review` | Record that a model prediction was correct |
+| `PATCH` | `/feedback/{feedback_id}/approve` | Approve a correction for export |
+| `GET` | `/feedback/export` | Download approved corrections as CSV |
+
+Unapproved corrections are excluded from the CSV export. Exported records receive an `exported_at` timestamp. The reviewed accuracy is calculated from explicit correct reviews and recorded corrections; these records are evaluation data only and never automatically retrain or replace the deployed R model.

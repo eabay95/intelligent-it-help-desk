@@ -13,7 +13,11 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 import main
 from app.api.auth import verified_user_id
 from app.database import get_db
-from app.models.conversation import TicketMessage, TicketMessageEmail
+from app.models.conversation import (
+    ClassificationFeedback,
+    TicketMessage,
+    TicketMessageEmail,
+)
 from app.models.profile import Profile
 from app.models.ticket import Base, utc_now
 from app.services import classifier, message_email
@@ -673,3 +677,104 @@ def test_only_technicians_can_delete_tickets(client, monkeypatch):
     assert client.get(path).status_code == 404
     assert client.get("/tickets", headers=TECH).json() == [other]
     assert client.delete(path, headers=TECH).status_code == 404
+
+def test_technician_category_correction_records_feedback(
+    client,
+    database,
+    monkeypatch,
+):
+    mock_classifier(
+        monkeypatch,
+        {
+            "category": "Other",
+            "confidence": 0.72,
+            "model_version": "tfidf-nb-v1",
+        },
+    )
+
+    ticket = client.post(
+        "/tickets",
+        json={
+            "title": "VPN connection issue",
+            "description": "The VPN disconnects frequently.",
+        },
+    ).raise_for_status().json()
+
+    response = client.patch(
+        f"/tickets/{ticket['id']}",
+        headers=TECH,
+        json={"category": "Network"},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["category"] == "Network"
+
+    with Session(database) as db:
+        feedback = db.scalar(
+            select(ClassificationFeedback).where(
+                ClassificationFeedback.ticket_id == ticket["id"]
+            )
+        )
+
+    assert feedback is not None
+    assert feedback.original_category == "Other"
+    assert feedback.corrected_category == "Network"
+    assert feedback.original_model_version == "tfidf-nb-v1"
+    assert feedback.reviewer_id == TECHNICIAN_ID
+    assert feedback.approved is False
+
+
+def test_feedback_api_approves_and_exports_corrections(client, database, monkeypatch):
+    assert client.get("/feedback/summary").status_code == 403
+
+    mock_classifier(
+        monkeypatch,
+        {
+            "category": "Other",
+            "confidence": 0.72,
+            "model_version": "tfidf-nb-v1",
+        },
+    )
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+    client.patch(
+        f"/tickets/{ticket['id']}",
+        headers=TECH,
+        json={"category": "Network"},
+    ).raise_for_status()
+
+    pending_export = client.get("/feedback/export", headers=TECH)
+    assert pending_export.status_code == 200
+    assert pending_export.text.count("\n") == 1
+
+    feedback = client.get("/feedback", headers=TECH).raise_for_status().json()[0]
+    approved = client.patch(
+        f"/feedback/{feedback['id']}/approve",
+        headers=TECH,
+    ).raise_for_status().json()
+    assert approved == {"id": feedback["id"], "approved": True}
+
+    exported = client.get("/feedback/export", headers=TECH)
+    assert exported.status_code == 200
+    assert "Other" in exported.text
+    assert "Network" in exported.text
+
+    with Session(database) as db:
+        saved = db.get(ClassificationFeedback, UUID(feedback["id"]))
+        assert saved.exported_at is not None
+
+
+def test_feedback_summary_tracks_correct_model_reviews(client, monkeypatch):
+    mock_classifier(monkeypatch, VALID_PREDICTION)
+    ticket = client.post("/tickets", json=TICKET).raise_for_status().json()
+
+    response = client.post(
+        f"/feedback/tickets/{ticket['id']}/review",
+        headers=TECH,
+        json={"correct": True},
+    )
+
+    assert response.status_code == 200
+    summary = client.get("/feedback/summary", headers=TECH).raise_for_status().json()
+    assert summary["reviewed_count"] == 1
+    assert summary["correct_predictions"] == 1
+    assert summary["accuracy"] == 1.0

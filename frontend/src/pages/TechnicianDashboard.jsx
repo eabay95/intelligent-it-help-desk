@@ -58,6 +58,7 @@ export default function TechnicianDashboard() {
   const selected = tickets.find((ticket) => ticket.id === selectedId);
   const [analytics, setAnalytics] = useState(null);
   const [analyticsError, setAnalyticsError] = useState("");
+  const [feedbackSummary, setFeedbackSummary] = useState(null);
 
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
@@ -78,6 +79,12 @@ export default function TechnicianDashboard() {
       })
       .catch((error) => setAnalyticsError(error.message));
   }, [dateFrom, dateTo]);
+
+  useEffect(() => {
+    apiRequest("/feedback/summary")
+      .then(setFeedbackSummary)
+      .catch(() => setFeedbackSummary(null));
+  }, []);
 
   useEffect(() => {
     if (selectedId !== null) detailHeading.current?.focus();
@@ -234,6 +241,33 @@ export default function TechnicianDashboard() {
               </ul>
             )}
           </section>
+        </section>
+      )}
+      {feedbackSummary?.total_corrections != null && (
+        <section className="panel feedback-summary" aria-labelledby="feedback-heading">
+          <h2 id="feedback-heading">Classification feedback</h2>
+          <div className="analytics-cards">
+            <div>
+              <strong>{feedbackSummary.total_corrections}</strong>
+              <span>Total corrections</span>
+            </div>
+            <div>
+              <strong>{feedbackSummary.approved_corrections}</strong>
+              <span>Approved</span>
+            </div>
+            <div>
+              <strong>{feedbackSummary.pending_corrections}</strong>
+              <span>Pending review</span>
+            </div>
+            <div>
+              <strong>
+                {feedbackSummary.accuracy == null
+                  ? "—"
+                  : `${Math.round(feedbackSummary.accuracy * 100)}%`}
+              </strong>
+              <span>Reviewed accuracy</span>
+            </div>
+          </div>
         </section>
       )}
       <div className={selected ? "technician-workspace has-ticket-details" : "technician-workspace"}>

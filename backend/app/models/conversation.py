@@ -1,5 +1,5 @@
 from datetime import datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import (
     DateTime,
@@ -69,4 +69,38 @@ class TicketAttachment(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
+    )
+
+class ClassificationFeedback(Base):
+    __tablename__ = "classification_feedback"
+
+    id: Mapped[UUID] = mapped_column(
+        primary_key=True,
+        default=uuid4,
+    )
+    ticket_id: Mapped[int] = mapped_column(
+        ForeignKey("tickets.id", ondelete="CASCADE"),
+        index=True,
+    )
+    original_category: Mapped[str] = mapped_column(String(40))
+    corrected_category: Mapped[str] = mapped_column(String(40))
+    original_model_version: Mapped[str | None] = mapped_column(Text)
+    original_confidence: Mapped[float | None]
+    reviewer_id: Mapped[UUID] = mapped_column(
+        ForeignKey("profiles.id", ondelete="RESTRICT")
+    )
+    reviewed_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+    )
+    approved: Mapped[bool] = mapped_column(
+        default=False,
+        server_default=false(),
+    )
+    prediction_correct: Mapped[bool] = mapped_column(
+        default=False,
+        server_default=false(),
+    )
+    exported_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
     )
