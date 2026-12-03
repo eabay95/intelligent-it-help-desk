@@ -126,7 +126,7 @@ export default function TechnicianDashboard() {
       <h1>Technician Dashboard</h1>
       {analyticsError && <p role="alert">{analyticsError}</p>}
 
-      {analytics && (
+      {analytics?.status_counts && (
         <section className="panel analytics-summary" aria-labelledby="analytics-heading">
           <h2 id="analytics-heading">Support analytics</h2>
           <div className="analytics-filters">
