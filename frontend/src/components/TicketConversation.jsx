@@ -14,8 +14,15 @@ export default function TicketConversation({ ticketId, ticketStatus }) {
   const [actionError, setActionError] = useState("");
   const [pending, setPending] = useState("");
   const sending = pending === sendingMessage;
+  const [attachments, setAttachments] = useState([]);
   const ticketPath = `/tickets/${ticketId}`;
   const latestMessage = messages.at(-1)?.id;
+
+  useEffect(() => {
+    apiRequest(`${ticketPath}/attachments`)
+      .then(setAttachments)
+      .catch(() => setAttachments([]));
+  }, [ticketPath]);
 
   useEffect(() => {
     if (messageList.current) messageList.current.scrollTop = messageList.current.scrollHeight;
@@ -40,6 +47,31 @@ export default function TicketConversation({ ticketId, ticketStatus }) {
     } finally {
       setPending("");
     }
+  }
+
+  async function uploadAttachment(event) {
+    const file = event.target.files?.[0];
+    if (!file) return;
+
+    const form = new FormData();
+    form.append("file", file);
+
+    await perform(async () => {
+      const saved = await apiRequest(`${ticketPath}/attachments`, {
+        method: "POST",
+        body: form,
+      });
+
+      setAttachments((current) => [...current, saved]);
+      event.target.value = "";
+    }, "Uploading attachment…");
+  }
+
+  async function downloadAttachment(attachment) {
+    await perform(async () => {
+      const result = await apiRequest(attachment.download_url);
+      window.open(result.url, "_blank", "noopener,noreferrer");
+    }, "Preparing download…");
   }
 
   async function send(event) {
@@ -100,6 +132,40 @@ export default function TicketConversation({ ticketId, ticketStatus }) {
           </p>
           {conversation.can_read && (
             <>
+          <div className="ticket-attachments">
+            <h4>Attachments</h4>
+
+            {attachments.length === 0 && <p>No attachments.</p>}
+
+            <ul>
+              {attachments.map((attachment) => (
+                <li key={attachment.id}>
+                  <button
+                    type="button"
+                    className="link-button"
+                    onClick={() => downloadAttachment(attachment)}
+                  >
+                    {attachment.filename}
+                  </button>
+                  <small>
+                    {" "}({Math.ceil(attachment.size_bytes / 1024)} KB)
+                  </small>
+                </li>
+              ))}
+            </ul>
+
+            {!conversation.read_only && (
+              <label className="secondary-button attachment-upload">
+                Add file
+                <input
+                  type="file"
+                  accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/plain"
+                  onChange={uploadAttachment}
+                  hidden
+                />
+              </label>
+            )}
+          </div>
               {hasOlder && (
                 <button type="button" className="secondary-button" disabled={Boolean(pending)}
                   onClick={() => perform(loadOlder, "Loading older messages…")}>

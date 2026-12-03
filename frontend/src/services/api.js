@@ -10,7 +10,9 @@ export async function apiRequest(endpoint, options = {}) {
 
   async function request(accessToken) {
     const headers = new Headers(options.headers);
-    if (options.body) headers.set("Content-Type", "application/json");
+  if (options.body && !(options.body instanceof FormData)) {
+    headers.set("Content-Type", "application/json");
+  }
     headers.set("Authorization", `Bearer ${accessToken}`);
     const timeout = AbortSignal.timeout(10000);
     const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;

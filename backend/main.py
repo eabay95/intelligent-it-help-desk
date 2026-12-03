@@ -14,6 +14,7 @@ from app.api.conversations import router as conversations_router
 from app.api.tickets import router as tickets_router
 from app.database import engine
 from app.services.message_email import deliver_message_emails, smtp_settings
+from app.api.attachments import router as attachments_router
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ api = FastAPI(title="Intelligent IT Help Desk API", version="0.1.0", lifespan=li
 api.include_router(auth_router)
 api.include_router(tickets_router)
 api.include_router(conversations_router)
+api.include_router(attachments_router)
 
 
 @api.exception_handler(SQLAlchemyError)

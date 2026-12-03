@@ -123,6 +123,21 @@ Use `ssl` for implicit TLS or `none` with a local mail catcher. Connection setti
 
 The backend saves a public reply and its notification in one transaction. Internal notes are stored privately without an email notification. With SMTP configured, the worker sends queued mail and retries delivery failures. Messages and their notifications can be queued before SMTP is configured.
 
+### Ticket attachments
+
+Attachments are stored in the private Supabase Storage bucket
+`ticket-attachments`.
+
+The backend accepts PNG, JPEG, GIF, WebP, PDF, and plain text files.
+The maximum attachment size is 10 MB.
+
+Set these variables in `backend/.env`:
+
+```dotenv
+SUPABASE_SERVICE_ROLE_KEY=your-server-only-key
+SUPABASE_STORAGE_BUCKET=ticket-attachments
+ATTACHMENT_MAX_BYTES=10485760
+
 ### Private Realtime
 
 1. Verify that migration `0004_ticket_realtime` installed its policies. In the Supabase SQL Editor, run the read-only check below. Plain PostgreSQL and projects that lack the Realtime functions use API polling.
