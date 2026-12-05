@@ -2,6 +2,15 @@
 
 Training uses [Classification of IT Support Tickets](https://doi.org/10.5281/zenodo.7648117) by Leonardo Santiago Benitez Pereira (2022), under CC BY 4.0. The [Tasksource release](https://huggingface.co/datasets/tasksource/it-support-tickets) exposes ticket text and a seven-class label, with 1,572 training and 657 original test rows. The training script uses the author's versioned Zenodo CSVs, checks their published MD5 hashes, and joins the text and category files by ticket ID within each split. Ticket text is a single field, so the prediction API combines the title and description. The dataset has no priority labels.
 
+This service predicts the ticket category only. Ticket priority is calculated by the FastAPI backend from impact, urgency, and ticket text.
+
+## Quick links
+
+- [Train and run](#train-and-run)
+- [Prediction API](#train-and-run)
+- [Evaluation and model selection](#evaluation-and-model-selection)
+- [Replacement dataset audit](#replacement-dataset-audit)
+
 The model trains against the following application label mapping. These are local routing choices.
 
 | Source label | Application category |

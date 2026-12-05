@@ -1,5 +1,15 @@
 # FastAPI ticket API
 
+This guide covers the FastAPI service, Supabase integration, database migrations, ticket workflows, and backend testing.
+
+## Quick links
+
+- [Configure Supabase](#configure-supabase)
+- [Database migrations](#migrations-and-existing-tickets)
+- [API endpoints](#endpoints)
+- [Ticket conversations and email](#ticket-conversations-and-email)
+- [Testing](#testing)
+
 ## Configure Supabase
 
 1. Open or create a development project in the [Supabase dashboard](https://supabase.com/dashboard). Copy its project URL and publishable key into the backend and frontend environment files.
@@ -81,6 +91,7 @@ Expect exactly one row. Demote by changing the role to `employee` with a UUID-sc
 | PUT | `/tickets/{id}/details` | Employee owner. Updates the title and description of an Open or In Progress ticket. |
 | POST | `/tickets/{id}/reopen` | Technician. Returns a Resolved ticket to Open. |
 | PATCH | `/tickets/{id}` | Technicians. Accepts status, category, and priority. |
+| DELETE | `/tickets/{id}` | Technician. Permanently deletes a ticket. |
 | GET | `/tickets/{id}/conversation` | Employee owner or technician. Returns assignment, capabilities, and the authorized viewer's Realtime topic where available. |
 | PUT | `/tickets/{id}/assignment` | Technician. Claims the ticket for the signed-in technician. |
 | GET | `/tickets/{id}/messages` | Employee owner or assigned technician. Returns `{messages, has_more}` in ascending `(created_at, id)` order. Use `limit` (1–100, default 50) with either a visible `before` or `after` message UUID. |

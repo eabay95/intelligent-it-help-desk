@@ -2,6 +2,19 @@
 
 The app provides employee signup, login, logout, session restoration, and password recovery through Supabase Auth. It uses the server's `/auth/me` response for navigation. Employee tickets and technician permissions are scoped by FastAPI.
 
+## Pages and roles
+
+| Path | User | Purpose |
+| --- | --- | --- |
+| `/login` | All users | Sign in to the help desk |
+| `/register` | Employees | Create an employee account |
+| `/forgot-password` | All users | Request a password reset email |
+| `/reset-password` | All users | Set a new password from a recovery link |
+| `/` | Employees | Submit and track tickets |
+| `/technician` | Technicians | Filter, assign, update, and resolve tickets |
+
+The employee portal is the default protected page. The technician dashboard is available only when the signed-in profile has the `technician` role.
+
 ## Setup and run
 
 From `frontend/`, copy `.env.example` to `.env` if needed and fill in `VITE_SUPABASE_URL`, `VITE_SUPABASE_PUBLISHABLE_KEY`, and `VITE_API_BASE_URL`. Vite makes these variables public in the browser bundle, so only the public project settings belong here. Configure Email Auth and the login and recovery redirects using the [Supabase setup guide](../backend/README.md#configure-supabase).

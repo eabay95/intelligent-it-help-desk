@@ -2,6 +2,22 @@
 
 Employees submit IT support tickets and track their progress. Technicians filter the queue by category, priority, or status and update tickets as they work on them. The app uses Supabase for sign-in and ticket storage.
 
+## Live demo
+
+The deployed application is available at [intelligent-it-help-desk.netlify.app](https://intelligent-it-help-desk.netlify.app/).
+
+Use the live site to review the employee portal and technician dashboard. For local development, follow the setup and run instructions below.
+
+## Documentation map
+
+| Document | Covers |
+| --- | --- |
+| [Backend guide](backend/README.md) | Supabase, database migrations, API endpoints, security, email, Realtime, and backend testing |
+| [Frontend guide](frontend/README.md) | Frontend environment variables, local development, user workflows, and frontend testing |
+| [Classifier guide](ml-r/README.md) | R model training, the Plumber API, evaluation, and model selection |
+
+The sections below are the quickest path to running the complete application locally.
+
 ## First-time setup
 
 1. Install Node.js 22.12+ or 24, Python 3.14, and `uv`.
